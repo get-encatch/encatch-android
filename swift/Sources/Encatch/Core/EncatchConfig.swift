@@ -54,6 +54,18 @@ public struct EncatchConfig: Sendable {
     /// Screen names automatic screen tracking never sends (compared ignoring case). Screens the app
     /// sends with `trackScreen` are always sent.
     public var skippedScreens: [String]
+    /// Tracks UIKit screens automatically (iOS; off by default, like React Native's and Flutter's
+    /// automatic screen tracking): on each `viewDidAppear`, the top-most view controller (through
+    /// navigation, tab, split and page controllers and presented ones) is the screen, named by its
+    /// type without "ViewController" (`CheckoutViewController` → `Checkout`; a SwiftUI hosting
+    /// controller by its root view's type). A controller appearing again (an alert closed over it)
+    /// isn't a new screen; Encatch's survey, alerts and the in-app browser are never screens.
+    ///
+    /// Swizzles `UIViewController.viewDidAppear(_:)` and `viewDidDisappear(_:)` once, only when on. Made
+    /// for UIKit apps: SwiftUI's NavigationStack, TabView and sheets use internal hosting controllers
+    /// that have no usable name, so SwiftUI apps should use `.encatchTrackScreen` (and Compose
+    /// Multiplatform apps, one view controller for every screen, `trackScreenAutomatically`) instead.
+    public var autoTrackScreens: Bool
     public var onBeforeShowForm: BeforeShowFormInterceptor?
     /// Called when the current user's secure-identify signature has expired, so the app can get a
     /// fresh one from its own server and call `identifyUser` again with it. A rejected new signature
@@ -78,6 +90,7 @@ public struct EncatchConfig: Sendable {
         persistUserAcrossRestarts: Bool = true,
         autoStartVisitorSession: Bool = true,
         skippedScreens: [String] = [],
+        autoTrackScreens: Bool = false,
         onBeforeShowForm: BeforeShowFormInterceptor? = nil
     ) {
         self.apiBaseUrl = apiBaseUrl
@@ -89,6 +102,7 @@ public struct EncatchConfig: Sendable {
         self.persistUserAcrossRestarts = persistUserAcrossRestarts
         self.autoStartVisitorSession = autoStartVisitorSession
         self.skippedScreens = skippedScreens
+        self.autoTrackScreens = autoTrackScreens
         self.onBeforeShowForm = onBeforeShowForm
     }
 
@@ -106,6 +120,7 @@ public struct EncatchConfig: Sendable {
         persistUserAcrossRestarts: Bool = true,
         autoStartVisitorSession: Bool = true,
         skippedScreens: [String] = [],
+        autoTrackScreens: Bool = false,
         onBeforeShowForm: BeforeShowFormInterceptor? = nil,
         onSignatureExpired: @escaping SignatureExpiredListener
     ) {
@@ -119,6 +134,7 @@ public struct EncatchConfig: Sendable {
             persistUserAcrossRestarts: persistUserAcrossRestarts,
             autoStartVisitorSession: autoStartVisitorSession,
             skippedScreens: skippedScreens,
+            autoTrackScreens: autoTrackScreens,
             onBeforeShowForm: onBeforeShowForm
         )
         self.onSignatureExpired = onSignatureExpired

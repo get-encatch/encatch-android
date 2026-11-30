@@ -333,6 +333,8 @@ public final class Encatch: @unchecked Sendable {
     private var autoStartVisitorSessionState = true
     /// `EncatchConfig.skippedScreens`: automatic screens that are never tracked (case-insensitive).
     private var skippedScreens: [String] = []
+    /// `EncatchConfig.autoTrackScreens`: UIKit screens are tracked.
+    private var autoTrackScreensState = false
     /// A visitor's session isn't running: no ping and no automatic screens (they are remembered as the
     /// current screen) until startSession() or a successful identify. Set at launch for a visitor with
     /// autoStartVisitorSession false, on resetUser() with it false, and by clearAll().
@@ -462,6 +464,7 @@ public final class Encatch: @unchecked Sendable {
         withVisitorLock {
             autoStartVisitorSessionState = config?.autoStartVisitorSession ?? true
             skippedScreens = config?.skippedScreens ?? []
+            autoTrackScreensState = config?.autoTrackScreens ?? false
         }
 
         logger.debug("Initializing SDK...")
@@ -580,6 +583,11 @@ public final class Encatch: @unchecked Sendable {
         }
 
         if startNow { try? await startSession() }
+
+        #if canImport(UIKit) && !os(watchOS)
+        // swizzled only when asked for; tracks the screen on display now, then each appearance
+        if withVisitorLock({ autoTrackScreensState }) { UIKitScreenTracker.install(for: self) }
+        #endif
     }
 
     /// The launch start (RN's EncatchProvider): the session starts at every initialize(), for visitors
@@ -1366,6 +1374,12 @@ public final class Encatch: @unchecked Sendable {
         }
         // the current screen at once (a ping or an identify in between sees it), sent in order
         queueScreen(screenName)
+    }
+
+    /// The UIKit tracker's screen: tracked while `EncatchConfig.autoTrackScreens` is on.
+    func trackViewControllerScreen(_ screenName: String) {
+        guard initialized, withVisitorLock({ autoTrackScreensState }) else { return }
+        trackScreenAutomatically(screenName)
     }
 
     private func queueScreen(_ screenName: String) {
