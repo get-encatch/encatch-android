@@ -41,7 +41,7 @@ object Encatch {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     // Initialisation state
-    private var initialized = false
+    @Volatile private var initialized = false
     private var debugModeState = false
 
     /**
@@ -309,7 +309,7 @@ object Encatch {
     private var themeState: Theme = Theme.SYSTEM
 
     // Current screen
-    private var currentScreen: String? = null
+    @Volatile private var currentScreen: String? = null
 
     // Ids
     private var deviceIdState: String? = null
@@ -340,7 +340,42 @@ object Encatch {
 
     // Session control
     private var isSessionPaused = false
-    private var isSessionStopped = false
+    @Volatile private var isSessionStopped = false
+
+    // Visitor session (RN 1.5.0 items 1, 3, 5)
+    /** EncatchConfig.autoStartVisitorSession: read at init, applied at launch and on resetUser(). */
+    private var autoStartVisitorSessionState = true
+    /** EncatchConfig.skippedScreens: automatic screens that are never tracked (case-insensitive). */
+    private var skippedScreens: List<String> = emptyList()
+    /**
+     * A visitor's session isn't running: no ping and no automatic screens (they are remembered as the
+     * current screen) until startSession() or a successful identify. Set at launch for a visitor with
+     * autoStartVisitorSession false, on resetUser() with it false, and by clearAll().
+     */
+    @Volatile private var visitorQuiet = false
+    /** clearAll() ran in this app run: the next init() starts nothing until startSession() or an identify. */
+    @Volatile private var quietAfterClearAll = false
+    /**
+     * A session ran in this app run (at launch, startSession() or an identify): resetUser() then keeps
+     * it pinging as a visitor (autoStartVisitorSession true). A session that never ran isn't started.
+     */
+    @Volatile private var sessionRequested = false
+    /** An automatic screen seen before init(): becomes the current screen once init() has the config. */
+    @Volatile private var autoScreenBeforeInit: String? = null
+    /** Automatic screens, sent one after the other in the order they were seen. */
+    private val autoScreens = Channel<String>(Channel.UNLIMITED)
+    /** The one consumer of [autoScreens], started on first use (lazy: two trackers can't start two). */
+    private val autoScreenPump: Job by lazy {
+        scope.launch {
+            for (screen in autoScreens) {
+                // went quiet or stopped after it was seen (a reset, a stop): it stays the current screen only
+                if (visitorQuiet || isSessionStopped) continue
+                runCatching { sendScreen(screen) }
+            }
+        }
+    }
+    /** Tests: whether init() starts the session (as an app launch does). Off in tests that don't test it. */
+    internal var startSessionAtInit = true
 
     // App version
     private var appVersionState: String = "1.0.0"
@@ -397,6 +432,8 @@ object Encatch {
             // Fully cancel-and-join the old ping loop and any still-draining retry-queue flush
             // before reassigning shared state below — see the comment above.
             logger.debug("SDK already initialized — reconfiguring with new apiKey/config")
+            // automatic screens seen while reconfiguring are only remembered (the launch start decides)
+            visitorQuiet = true
             val oldSessionManager = sessionManager
             val oldRetryFlushJob = retryFlushJob
             val oldRetryQueue = retryQueue
@@ -439,6 +476,8 @@ object Encatch {
         config?.theme?.let { themeState = it }
         onBeforeShowForm = config?.onBeforeShowForm
         onSignatureExpired = config?.onSignatureExpired
+        autoStartVisitorSessionState = config?.autoStartVisitorSession ?: true
+        skippedScreens = config?.skippedScreens.orEmpty()
 
         logger.debug("Initializing SDK...")
 
@@ -520,13 +559,70 @@ object Encatch {
         confirmedName = if (confirmedIdentity) userNameState else null
         startPropsPump()
 
+        // a screen an automatic tracker saw before init() is the current screen (sent by the launch start)
+        autoScreenBeforeInit?.let { screen ->
+            autoScreenBeforeInit = null
+            if (!isFullScreenState && !isSkippedScreen(screen)) currentScreen = screen
+        }
+
+        // decided before the SDK is marked initialized, so an automatic screen arriving in between
+        // already sees the visitor's quiet
+        val startNow = decideLaunchStart()
+
         initialized = true
 
         val flushQueue = retryQueue
         retryFlushJob = scope.launch { flushQueue.flush() }
         pendingReinitJob = null
         logger.debug("SDK initialized. deviceId: $deviceIdState")
+
+        if (startNow) startSession()
     }
+
+    /**
+     * The launch start (RN's EncatchProvider): the session starts at every init(), for visitors too,
+     * unless a saved stopSession() is in effect, clearAll() ran in this app run, or
+     * autoStartVisitorSession is false and the user is a visitor (then nothing automatic runs until
+     * startSession() or a successful identify). A user restored with their id always starts.
+     */
+    private fun decideLaunchStart(): Boolean {
+        val quiet: Boolean
+        val start: Boolean
+        when {
+            quietAfterClearAll -> {
+                quiet = true
+                start = false
+                logger.debug("session not started at launch: clearAll() ran; it starts on startSession() or a successful identify")
+            }
+            !startSessionAtInit -> {
+                quiet = false
+                start = false
+            }
+            isSessionStopped -> {
+                sessionRequested = true
+                quiet = false
+                start = false
+                logger.debug("session not started at launch: stopSession() is in effect until startSession() or identifyUser()")
+            }
+            !autoStartVisitorSessionState && !hasIdentity -> {
+                sessionRequested = true
+                quiet = true
+                start = false
+                logger.debug("visitor session not started at launch: autoStartVisitorSession is false")
+            }
+            else -> {
+                sessionRequested = true
+                quiet = false
+                start = true
+            }
+        }
+        // one write: never false in between for a visitor who stays quiet
+        visitorQuiet = quiet
+        return start
+    }
+
+    private fun isSkippedScreen(screenName: String): Boolean =
+        skippedScreens.any { it.equals(screenName, ignoreCase = true) }
 
     // ============================================================================
     // Identity
@@ -682,7 +778,16 @@ object Encatch {
 
                 EncatchInternalEmitter.emit(InternalEvent.UserIdentified(userNameState, userIdState))
 
-                startSession(StartSessionOptions(skipImmediatePing = true, skipImmediateTrackScreen = true))
+                // no immediate ping or screen, except that a visitor whose session wasn't running
+                // (autoStartVisitorSession false, or after clearAll) sends the current screen once: the
+                // app usually navigated before this reply, and that screen was held back
+                // a reset or another identify ran while this reply was applied: it must not start a session
+                if (userNameState != userName) {
+                    logger.debug("identify reply for \"$userName\" not applied further: no longer the current user")
+                    return
+                }
+                val wasVisitorQuiet = visitorQuiet
+                startSession(StartSessionOptions(skipImmediatePing = true, skipImmediateTrackScreen = !wasVisitorQuiet))
 
                 if (meta.pingAgainIn != null && meta.pingAgainIn > 0) {
                     sessionManager.scheduleNextPing((meta.pingAgainIn * 1000).toLong())
@@ -1118,6 +1223,16 @@ object Encatch {
 
         // the current screen is remembered even when nothing is sent (it goes with the next ping)
         currentScreen = screenName
+        sendScreen(screenName)
+    }
+
+    /**
+     * Sends track-screen for [screenName] without touching the current screen: the automatic-screen
+     * pump and startSession()'s re-send run after the app may have moved on, and must not make an
+     * older screen current again.
+     */
+    private suspend fun sendScreen(screenName: String) {
+        if (!initialized || isFullScreenState) return
         if (rateLimiter.isPaused(RateBucket.TRACKING)) {
             logger.debug("trackScreen \"$screenName\" skipped: rate limited")
             return
@@ -1144,6 +1259,47 @@ object Encatch {
             sessionManager.handleResponseMeta(meta)
             handleSurveyInReply(res)
         }
+    }
+
+    /**
+     * A screen seen by an automatic screen tracker: Encatch's own (activities, Compose navigation,
+     * UIKit), or an app's navigation listener that wants the same rules. Unlike [trackScreen], which
+     * is always sent:
+     * - screens in `EncatchConfig.skippedScreens` are ignored;
+     * - while stopSession() is in effect, or a visitor's session isn't running
+     *   (`autoStartVisitorSession` false, or after clearAll()), it isn't sent but is remembered, so
+     *   startSession() or a successful identify sends the current screen;
+     * - before init() it is remembered and sent by the launch start.
+     *
+     * Returns at once; screens are sent in the order they were seen.
+     */
+    fun trackScreenAutomatically(screenName: String) {
+        if (screenName.isBlank()) return
+        if (!initialized) {
+            autoScreenBeforeInit = screenName
+            // init() finished meanwhile and may have missed it: take it back and handle it now
+            if (!initialized) return
+            autoScreenBeforeInit = null
+        }
+        if (isSkippedScreen(screenName)) {
+            logger.debug("automatic screen \"$screenName\" not tracked: in skippedScreens")
+            return
+        }
+        if (isFullScreenState) return
+        if (isSessionStopped || visitorQuiet) {
+            currentScreen = screenName
+            val why = if (isSessionStopped) "stopSession() is in effect" else "visitor session not started"
+            logger.debug("automatic screen \"$screenName\" not sent: $why")
+            return
+        }
+        // the current screen at once (a ping or an identify in between sees it), sent in order
+        currentScreen = screenName
+        queueScreen(screenName)
+    }
+
+    private fun queueScreen(screenName: String) {
+        autoScreenPump.start()
+        autoScreens.trySend(screenName)
     }
 
     // ============================================================================
@@ -1563,6 +1719,7 @@ object Encatch {
     @Throws(Exception::class)
     @OptIn(ExperimentalAtomicApi::class)
     suspend fun clearAll() {
+        val wasInitialized = initialized || ::storage.isInitialized
         if (::sessionManager.isInitialized) sessionManager.stopPingIntervalNow()
         cancelPendingAutoShow()
         clearIdentifyMemory()
@@ -1605,6 +1762,15 @@ object Encatch {
         pendingResponses = mutableMapOf()
         isSessionPaused = false
         isSessionStopped = false
+        // consent withdrawn: automatic tracking (ping and automatic screens) stays off after the next
+        // init() too, until startSession() or a successful identify (RN 1.5.0 item 5)
+        // (a clearAll() before the first init() of the app run is not a withdrawal during it)
+        if (wasInitialized) {
+            visitorQuiet = true
+            quietAfterClearAll = true
+        }
+        sessionRequested = false
+        autoScreenBeforeInit = null
 
         EncatchInternalEmitter.emit(InternalEvent.UserIdentified(null, null))
         // the steps that may suspend come last: an init overlapping them keeps its new state
@@ -1625,6 +1791,10 @@ object Encatch {
 
         isSessionStopped = false
         isSessionPaused = false
+        // the explicit start (a successful identify calls it too) also ends a visitor's quiet
+        visitorQuiet = false
+        quietAfterClearAll = false
+        sessionRequested = true
         scope.launch { storage.clearSessionStopped() }
 
         if (isFullScreenState) return
@@ -1636,7 +1806,8 @@ object Encatch {
             scope.launch { runCatching { doPing() } }
         }
         if (options?.skipImmediateTrackScreen != true) {
-            currentScreen?.let { screen -> scope.launch { runCatching { trackScreen(screen) } } }
+            // through the automatic-screen queue: in order with screens seen just before or after
+            currentScreen?.let { screen -> queueScreen(screen) }
         }
     }
 
@@ -1672,7 +1843,22 @@ object Encatch {
     @Throws(Exception::class)
     suspend fun resetUser() {
         if (!initialized) return
-        identityMutex.withLock { withContext(NonCancellable) { resetNow() } }
+        // With autoStartVisitorSession false, quiet at once: apps navigate to their sign-in screen
+        // straight after calling this, before the reset has finished, and that automatic screen must
+        // not go out as a visitor.
+        val wasQuiet = visitorQuiet
+        if (!autoStartVisitorSessionState) visitorQuiet = true
+        var ran = false
+        try {
+            identityMutex.withLock {
+                ran = true
+                withContext(NonCancellable) { resetNow() }
+            }
+        } catch (cancel: CancellationException) {
+            // cancelled while waiting: the reset didn't run, so neither does its quiet
+            if (!ran) visitorQuiet = wasQuiet
+            throw cancel
+        }
     }
 
     private suspend fun resetNow() {
@@ -1714,8 +1900,17 @@ object Encatch {
         isSessionPaused = false
         isSessionStopped = false
         storage.clearSessionStopped()
-        sessionManager.stopPingIntervalNow()
         cancelPendingAutoShow()
+        // Sign-out (RN 1.5.0 item 3). autoStartVisitorSession false: quiet again (no ping, no automatic
+        // screens). Otherwise the session carries on as a visitor: the ping keeps running on the regular
+        // interval (no extra ping now), like automatic screens do. A session that never ran in this app
+        // run, full-screen mode and a clearAll() not yet followed by a start don't start one.
+        visitorQuiet = !autoStartVisitorSessionState || quietAfterClearAll
+        if (!visitorQuiet && sessionRequested && !isFullScreenState) {
+            sessionManager.startPingIntervalNow()
+        } else {
+            sessionManager.stopPingIntervalNow()
+        }
 
         EncatchInternalEmitter.emit(InternalEvent.UserIdentified(null, null))
     }
@@ -1787,6 +1982,12 @@ object Encatch {
     }
 
     private suspend fun doPing() {
+        // a ping already scheduled when the app went quiet (resetUser() with autoStartVisitorSession
+        // false) must not go out as a visitor
+        if (visitorQuiet) {
+            logger.debug("ping skipped: visitor session not started")
+            return
+        }
         if (rateLimiter.isPaused(RateBucket.TRACKING)) {
             logger.debug("ping skipped: rate limited")
             return
@@ -1876,6 +2077,9 @@ object Encatch {
     /** Tests only: what a new app run starts without (the in-memory user store), for a "restart". */
     internal fun forgetAppRunForTest() {
         memoryUserStore.clear()
+        quietAfterClearAll = false
+        sessionRequested = false
+        autoScreenBeforeInit = null
     }
     val userId: String? get() = userIdState
     val debugMode: Boolean get() = debugModeState

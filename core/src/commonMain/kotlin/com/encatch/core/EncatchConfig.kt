@@ -52,4 +52,27 @@ data class EncatchConfig(
      */
     val onSignatureExpired: SignatureExpiredListener? = null,
     val onBeforeShowForm: BeforeShowFormInterceptor? = null,
+    /**
+     * Whether the session starts by itself at [Encatch.init] for a visitor (a user who is not
+     * identified). Defaults to true, as in the React Native and Flutter SDKs.
+     *
+     * - true: every launch starts the session (the background ping, and automatic screen tracking
+     *   where it is turned on), for visitors too, and [Encatch.resetUser] keeps it running as a
+     *   visitor.
+     * - false: a visitor gets no ping and no automatic screens. The session starts when
+     *   [Encatch.identifyUser] succeeds (the current screen is then sent once) or when the app calls
+     *   [Encatch.startSession], and stops again on [Encatch.resetUser].
+     *
+     * Either way a user restored with their id at launch starts as usual, a saved
+     * [Encatch.stopSession] still wins, and after [Encatch.clearAll] nothing automatic runs until
+     * [Encatch.startSession] or a successful identify. Calls the app makes itself (trackScreen,
+     * trackEvent, showForm, submits) are always sent. With false, surveys set to show immediately,
+     * after a delay or on a page visit can't reach visitors: they arrive in ping and screen replies.
+     */
+    val autoStartVisitorSession: Boolean = true,
+    /**
+     * Screen names automatic screen tracking never sends (compared ignoring case). Screens the app
+     * sends with [Encatch.trackScreen] are always sent.
+     */
+    val skippedScreens: List<String> = emptyList(),
 )

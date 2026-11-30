@@ -51,6 +51,9 @@ internal class MockApi {
 
     fun install() {
         calls.value = emptyList()
+        // tests that don't test the launch start begin with no session (VisitorSessionTest turns it on)
+        Encatch.startSessionAtInit = false
+        Encatch.forgetAppRunForTest()
         Encatch.settingsFactory = { settings }
         Encatch.engineFactory = {
             MockEngine { request ->
@@ -74,6 +77,7 @@ internal class MockApi {
         Encatch.engineFactory = null
         Encatch.settingsFactory = null
         Encatch.loggerFactory = null
+        Encatch.startSessionAtInit = true
     }
 }
 

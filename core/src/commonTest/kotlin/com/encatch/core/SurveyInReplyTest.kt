@@ -53,6 +53,9 @@ class SurveyInReplyTest {
                 respond(reply, status, headersOf(HttpHeaders.ContentType, "application/json"))
             }
         }
+        // no launch start: these tests start from a known state whatever ran before
+        Encatch.startSessionAtInit = false
+        Encatch.forgetAppRunForTest()
         Encatch.init("test-key")
     }
 
