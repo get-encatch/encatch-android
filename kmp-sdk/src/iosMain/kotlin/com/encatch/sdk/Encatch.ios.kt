@@ -137,6 +137,10 @@ actual object Encatch {
         }
     }
 
+    actual fun trackScreenAutomatically(screenName: String) {
+        EncatchBridge.shared().trackScreenAutomatically(screenName)
+    }
+
     // ============================================================================
     // Form display
     // ============================================================================
@@ -447,6 +451,9 @@ private fun EncatchConfig.toBridge(): EncatchBridgeConfig = EncatchBridgeConfig(
     setIsFullScreen(isFullScreen)
     setAppVersion(appVersion)
     setPersistUserAcrossRestarts(persistUserAcrossRestarts)
+    setAutoStartVisitorSession(autoStartVisitorSession)
+    setSkippedScreens(skippedScreens)
+    setAutoTrackScreens(autoTrackScreens)
     setTheme(theme.wireValue)
     val interceptor = onBeforeShowForm
     if (interceptor != null) {

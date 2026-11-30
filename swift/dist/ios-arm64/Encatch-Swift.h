@@ -347,6 +347,8 @@ SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly, strong) EncatchBridg
 - (void)trackFormEvent:(NSString * _Nonnull)eventName feedbackConfigurationId:(NSString * _Nullable)feedbackConfigurationId completion:(void (^ _Nonnull)(void))completion;
 /// Mirrors <code>Encatch.shared.trackScreen(_:)</code>.
 - (void)trackScreen:(NSString * _Nonnull)screenName completion:(void (^ _Nonnull)(NSError * _Nullable))completion;
+/// Mirrors <code>Encatch.shared.trackScreenAutomatically(_:)</code>: returns at once.
+- (void)trackScreenAutomatically:(NSString * _Nonnull)screenName;
 /// Mirrors <code>Encatch.shared.showForm(_:)</code> with default options (the shape the samples use
 /// today). Kept as its own overload (rather than requiring callers to always pass <code>options</code>)
 /// since it’s already the established, shipped selector — see <code>showForm(_:options:completion:)</code>
@@ -448,6 +450,13 @@ SWIFT_CLASS_NAMED("EncatchBridgeConfig")
 @property (nonatomic, copy) NSString * _Nullable appVersion;
 /// <code>EncatchConfig.persistUserAcrossRestarts</code>: false keeps the user in memory for this app run only.
 @property (nonatomic) BOOL persistUserAcrossRestarts;
+/// <code>EncatchConfig.autoStartVisitorSession</code>: false holds a visitor’s session until an identify
+/// succeeds or the app calls startSession().
+@property (nonatomic) BOOL autoStartVisitorSession;
+/// <code>EncatchConfig.skippedScreens</code>: automatic screens that are never tracked (ignoring case).
+@property (nonatomic, copy) NSArray<NSString *> * _Nonnull skippedScreens;
+/// <code>EncatchConfig.autoTrackScreens</code>: tracks UIKit screens automatically.
+@property (nonatomic) BOOL autoTrackScreens;
 /// One of “light” / “dark” / “system” (case-insensitive). Any other value (including nil)
 /// resolves to <code>.system</code>.
 @property (nonatomic, copy) NSString * _Nullable theme;

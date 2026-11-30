@@ -67,6 +67,10 @@ actual object Encatch {
         com.encatch.core.Encatch.trackScreen(screenName)
     }
 
+    actual fun trackScreenAutomatically(screenName: String) {
+        com.encatch.core.Encatch.trackScreenAutomatically(screenName)
+    }
+
     // ============================================================================
     // Form display
     // ============================================================================
@@ -272,6 +276,10 @@ private fun EncatchConfig.toCore(): com.encatch.core.EncatchConfig {
         debugMode = debugMode,
         appVersion = appVersion,
         persistUserAcrossRestarts = persistUserAcrossRestarts,
+        autoStartVisitorSession = autoStartVisitorSession,
+        // a copy, as iOS takes one: a list changed by the app later doesn't change the SDK's
+        skippedScreens = skippedScreens.toList(),
+        autoTrackScreens = autoTrackScreens,
         onBeforeShowForm = onBeforeShowForm?.let { interceptor ->
             { payload: com.encatch.core.ShowFormInterceptorPayload -> interceptor(payload.toSdk()) }
         },

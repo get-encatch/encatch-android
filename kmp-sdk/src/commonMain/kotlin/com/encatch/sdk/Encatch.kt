@@ -68,6 +68,16 @@ expect object Encatch {
 
     suspend fun trackScreen(screenName: String)
 
+    /**
+     * A screen seen by automatic screen tracking (your navigation listener, or Encatch's own
+     * trackers). Unlike [trackScreen], which is always sent: screens in
+     * `EncatchConfig.skippedScreens` are ignored, and while `stopSession()` is in effect or a
+     * visitor's session isn't running (`autoStartVisitorSession` false, or after `clearAll()`) it is
+     * remembered, not sent, so the session start sends the current screen. Before init it is
+     * remembered and sent by the launch start. Returns at once; screens go out in order.
+     */
+    fun trackScreenAutomatically(screenName: String)
+
     // ============================================================================
     // Form display
     // ============================================================================

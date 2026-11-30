@@ -106,6 +106,29 @@ data class EncatchConfig(
      * synchronous decision (see `Encatch.ios.kt`'s `toBridge()` for the bridging mechanics).
      */
     val onBeforeShowForm: (suspend (ShowFormInterceptorPayload) -> Boolean)? = null,
+    /**
+     * Whether the session starts by itself at init for a visitor (default true, as in the React
+     * Native and Flutter SDKs). true: every launch starts the session (the ping, and automatic
+     * screens where they are on), for visitors too, and `resetUser()` keeps it running as a visitor.
+     * false: a visitor gets no ping and no automatic screens until `identifyUser` succeeds (the
+     * current screen is then sent once) or the app calls `startSession()`; `resetUser()` stops them
+     * again. A user restored with their id always starts, a saved `stopSession()` still wins, and
+     * after `clearAll()` nothing automatic runs until `startSession()` or an identify.
+     */
+    val autoStartVisitorSession: Boolean = true,
+    /**
+     * Screen names automatic screen tracking never sends (ignoring case). `trackScreen` is always
+     * sent. Native names differ per platform (`CheckoutActivity` on Android, `Checkout` on iOS for a
+     * `CheckoutViewController`): list both when one config serves both.
+     */
+    val skippedScreens: List<String> = emptyList(),
+    /**
+     * Tracks native screens automatically (off by default): each Activity on Android, each UIKit view
+     * controller on iOS. Leave it off for Compose Multiplatform apps (one activity / view controller
+     * for every screen) and use `EncatchScreenTracker` from the Compose SDK, or
+     * `Encatch.trackScreenAutomatically` from your navigation code, instead.
+     */
+    val autoTrackScreens: Boolean = false,
 )
 
 /** Passed to [EncatchConfig.onSignatureExpired]: the user whose secure-identify signature expired. */

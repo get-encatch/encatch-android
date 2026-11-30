@@ -128,6 +128,13 @@ public final class EncatchBridgeConfig: NSObject {
     @objc public var appVersion: String?
     /// `EncatchConfig.persistUserAcrossRestarts`: false keeps the user in memory for this app run only.
     @objc public var persistUserAcrossRestarts: Bool = true
+    /// `EncatchConfig.autoStartVisitorSession`: false holds a visitor's session until an identify
+    /// succeeds or the app calls startSession().
+    @objc public var autoStartVisitorSession: Bool = true
+    /// `EncatchConfig.skippedScreens`: automatic screens that are never tracked (ignoring case).
+    @objc public var skippedScreens: [String] = []
+    /// `EncatchConfig.autoTrackScreens`: tracks UIKit screens automatically.
+    @objc public var autoTrackScreens: Bool = false
     /// One of "light" / "dark" / "system" (case-insensitive). Any other value (including nil)
     /// resolves to `.system`.
     @objc public var theme: String?
@@ -151,6 +158,9 @@ public final class EncatchBridgeConfig: NSObject {
             debugMode: debugMode,
             appVersion: appVersion,
             persistUserAcrossRestarts: persistUserAcrossRestarts,
+            autoStartVisitorSession: autoStartVisitorSession,
+            skippedScreens: skippedScreens,
+            autoTrackScreens: autoTrackScreens,
             onBeforeShowForm: interceptor.map { handler in
                 // The literal's contextual type comes from map's generic parameter, so
                 // @Sendable isn't inferred — without the annotation the conversion to
@@ -509,6 +519,11 @@ public final class EncatchBridge: NSObject {
                 completion(error as NSError)
             }
         }
+    }
+
+    /// Mirrors `Encatch.shared.trackScreenAutomatically(_:)`: returns at once.
+    @objc public func trackScreenAutomatically(_ screenName: String) {
+        Encatch.shared.trackScreenAutomatically(screenName)
     }
 
     // ============================================================================
