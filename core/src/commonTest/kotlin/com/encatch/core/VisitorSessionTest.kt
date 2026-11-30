@@ -444,4 +444,42 @@ class VisitorSessionTest {
         restart()
         eventually { pings().isNotEmpty() }
     }
+
+    // ---- activity screens (EncatchConfig.autoTrackScreens) ------------------------------------------
+
+    @Test
+    fun activity_screens_are_not_tracked_unless_auto_track_screens_is_on() = runTest {
+        Encatch.trackActivityScreen("SplashActivity")
+        Encatch.init("test-key")
+        eventually { pings().isNotEmpty() }
+        Encatch.trackActivityScreen("HomeActivity")
+        settle(300)
+        assertTrue(screens().isEmpty())
+    }
+
+    @Test
+    fun with_auto_track_screens_activities_are_tracked_including_one_seen_before_init() = runTest {
+        Encatch.trackActivityScreen("SplashActivity")
+        Encatch.init("test-key", EncatchConfig(autoTrackScreens = true, skippedScreens = listOf("LoadingActivity")))
+        eventually { screens().size == 1 }
+        Encatch.trackActivityScreen("LoadingActivity")
+        Encatch.trackActivityScreen("HomeActivity")
+        eventually { screens().size == 2 }
+        assertEquals(listOf("SplashActivity", "HomeActivity"), screenNames())
+    }
+
+    @Test
+    fun after_clear_all_and_init_the_activity_on_display_is_the_current_screen() = runTest {
+        val tracking = EncatchConfig(autoTrackScreens = true)
+        Encatch.init("test-key", tracking)
+        Encatch.trackActivityScreen("HomeActivity")
+        eventually { screens().size == 1 }
+        Encatch.clearAll()
+        api.calls.value = emptyList()
+        Encatch.init("test-key", tracking)
+        // nothing automatic until a start; the start sends the activity still on display
+        Encatch.startSession()
+        eventually { screens().size == 1 }
+        assertEquals(listOf("HomeActivity"), screenNames())
+    }
 }

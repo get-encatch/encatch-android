@@ -75,4 +75,16 @@ data class EncatchConfig(
      * sends with [Encatch.trackScreen] are always sent.
      */
     val skippedScreens: List<String> = emptyList(),
+    /**
+     * Tracks the Activity in focus as a screen (Android; off by default, like React Native's and
+     * Flutter's automatic screen tracking), named by its class (`CheckoutActivity`), the same in every
+     * language. Coming back to the same activity (from the background, a dialog, the system picker)
+     * or a rotation isn't a new screen; Encatch's own helper activities are never screens.
+     *
+     * Leave it off for single-activity apps (most Compose apps): every screen would be the one
+     * activity. Use the Compose screen tracker, or [Encatch.trackScreenAutomatically] from your own
+     * navigation listener, instead. Automatic screens follow the session rules (see
+     * [autoStartVisitorSession]) and skip [skippedScreens].
+     */
+    val autoTrackScreens: Boolean = false,
 )

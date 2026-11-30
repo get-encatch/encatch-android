@@ -28,7 +28,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * for it. Calling [install] yourself (as earlier versions asked) still works: every call after the
  * first is a no-op, so listeners are registered once and one survey opens one dialog.
  *
- * Tracks the current foreground [Activity] to host the modal form overlay, and wires
+ * Tracks the current foreground [Activity] to host the modal form overlay, feeds the activity screen
+ * tracker (`EncatchConfig.autoTrackScreens`), and wires
  * [Encatch.pendingCtaScheduler] plus retry-queue-flush-on-foreground via [ProcessLifecycleOwner].
  */
 object EncatchFormHost {
@@ -62,6 +63,8 @@ object EncatchFormHost {
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityResumed(activity: Activity) {
                     currentActivity = activity
+                    // a screen for EncatchConfig.autoTrackScreens (the core decides whether it is tracked)
+                    ActivityScreens.onResumed(activity)
                 }
 
                 override fun onActivityPaused(activity: Activity) {
@@ -69,6 +72,7 @@ object EncatchFormHost {
                 }
 
                 override fun onActivityDestroyed(activity: Activity) {
+                    ActivityScreens.onDestroyed(activity)
                     if (currentActivity === activity) currentActivity = null
                     // the survey closes with its activity (a rotation, a finish): core is told, and a
                     // later dismiss doesn't touch a window the system already removed

@@ -361,7 +361,15 @@ object Encatch {
      */
     @Volatile private var sessionRequested = false
     /** An automatic screen seen before init(): becomes the current screen once init() has the config. */
-    @Volatile private var autoScreenBeforeInit: String? = null
+    @OptIn(ExperimentalAtomicApi::class)
+    private val autoScreenBeforeInit = AtomicReference<String?>(null)
+    /** EncatchConfig.autoTrackScreens: the Android activity tracker's screens are tracked. */
+    @Volatile private var autoTrackScreensState = false
+    /** The last activity screen seen before init(): used once init() knows whether to track activities. */
+    @OptIn(ExperimentalAtomicApi::class)
+    private val activityScreenBeforeInit = AtomicReference<String?>(null)
+    /** The activity on display (whether or not activities are tracked): the current screen after a clearAll(). */
+    @Volatile private var lastActivityScreen: String? = null
     /** Automatic screens, sent one after the other in the order they were seen. */
     private val autoScreens = Channel<String>(Channel.UNLIMITED)
     /** The one consumer of [autoScreens], started on first use (lazy: two trackers can't start two). */
@@ -478,6 +486,7 @@ object Encatch {
         onSignatureExpired = config?.onSignatureExpired
         autoStartVisitorSessionState = config?.autoStartVisitorSession ?: true
         skippedScreens = config?.skippedScreens.orEmpty()
+        autoTrackScreensState = config?.autoTrackScreens ?: false
 
         logger.debug("Initializing SDK...")
 
@@ -559,11 +568,13 @@ object Encatch {
         confirmedName = if (confirmedIdentity) userNameState else null
         startPropsPump()
 
-        // a screen an automatic tracker saw before init() is the current screen (sent by the launch start)
-        autoScreenBeforeInit?.let { screen ->
-            autoScreenBeforeInit = null
-            if (!isFullScreenState && !isSkippedScreen(screen)) currentScreen = screen
-        }
+        // a screen an automatic tracker saw before init() is the current screen (sent by the launch start);
+        // an activity only when activities are tracked (and, with no current screen, as after a
+        // clearAll(), the activity on display)
+        val earlyActivity = activityScreenBeforeInit.exchange(null)
+            ?: lastActivityScreen.takeIf { currentScreen == null }
+        val early = autoScreenBeforeInit.exchange(null) ?: earlyActivity?.takeIf { autoTrackScreensState }
+        if (early != null && !isFullScreenState && !isSkippedScreen(early)) currentScreen = early
 
         // decided before the SDK is marked initialized, so an automatic screen arriving in between
         // already sees the visitor's quiet
@@ -575,6 +586,10 @@ object Encatch {
         retryFlushJob = scope.launch { flushQueue.flush() }
         pendingReinitJob = null
         logger.debug("SDK initialized. deviceId: $deviceIdState")
+
+        // a screen a tracker remembered while this ran, after it was taken above: handle it now
+        autoScreenBeforeInit.exchange(null)?.let { trackScreenAutomatically(it) }
+        activityScreenBeforeInit.exchange(null)?.let { trackActivityScreen(it) }
 
         if (startNow) startSession()
     }
@@ -1273,13 +1288,14 @@ object Encatch {
      *
      * Returns at once; screens are sent in the order they were seen.
      */
+    @OptIn(ExperimentalAtomicApi::class)
     fun trackScreenAutomatically(screenName: String) {
         if (screenName.isBlank()) return
         if (!initialized) {
-            autoScreenBeforeInit = screenName
-            // init() finished meanwhile and may have missed it: take it back and handle it now
+            autoScreenBeforeInit.store(screenName)
             if (!initialized) return
-            autoScreenBeforeInit = null
+            // init() finished meanwhile: handle it here, unless init() already took it
+            if (!autoScreenBeforeInit.compareAndSet(screenName, null)) return
         }
         if (isSkippedScreen(screenName)) {
             logger.debug("automatic screen \"$screenName\" not tracked: in skippedScreens")
@@ -1296,6 +1312,25 @@ object Encatch {
         currentScreen = screenName
         queueScreen(screenName)
     }
+
+    /**
+     * **Not public API.** The `:android` module's activity tracker: an activity started. Tracked as an
+     * automatic screen when `EncatchConfig.autoTrackScreens` is on (before init(), once init() knows).
+     */
+    @OptIn(ExperimentalAtomicApi::class)
+    fun trackActivityScreen(screenName: String) {
+        lastActivityScreen = screenName
+        if (!initialized) {
+            activityScreenBeforeInit.store(screenName)
+            if (!initialized) return
+            // init() finished meanwhile: handle it here, unless init() already took it
+            if (!activityScreenBeforeInit.compareAndSet(screenName, null)) return
+        }
+        if (autoTrackScreensState) trackScreenAutomatically(screenName)
+    }
+
+    /** Whether `EncatchConfig.autoTrackScreens` is on (false before init()). */
+    val autoTrackScreens: Boolean get() = initialized && autoTrackScreensState
 
     private fun queueScreen(screenName: String) {
         autoScreenPump.start()
@@ -1770,7 +1805,8 @@ object Encatch {
             quietAfterClearAll = true
         }
         sessionRequested = false
-        autoScreenBeforeInit = null
+        autoScreenBeforeInit.store(null)
+        activityScreenBeforeInit.store(null)
 
         EncatchInternalEmitter.emit(InternalEvent.UserIdentified(null, null))
         // the steps that may suspend come last: an init overlapping them keeps its new state
@@ -2075,11 +2111,14 @@ object Encatch {
     fun isIdentified(): Boolean = initialized && confirmedIdentity
 
     /** Tests only: what a new app run starts without (the in-memory user store), for a "restart". */
+    @OptIn(ExperimentalAtomicApi::class)
     internal fun forgetAppRunForTest() {
+        lastActivityScreen = null
         memoryUserStore.clear()
         quietAfterClearAll = false
         sessionRequested = false
-        autoScreenBeforeInit = null
+        autoScreenBeforeInit.store(null)
+        activityScreenBeforeInit.store(null)
     }
     val userId: String? get() = userIdState
     val debugMode: Boolean get() = debugModeState
