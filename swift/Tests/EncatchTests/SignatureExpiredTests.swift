@@ -567,4 +567,35 @@ final class SignatureExpiredTests: XCTestCase {
         XCTAssertEqual(server.count("submit-form"), 1, "alice's answers are not sent as bob")
         XCTAssertTrue(logger.warnings.contains { $0.contains("no longer the current user") })
     }
+
+    /// The signature and its time go on every later request of the user until a reset (web 1.6.0-beta.0 bug).
+    func testTheSignatureAndItsTimeGoOnEveryLaterRequestUntilReset() async throws {
+        try await start()
+        func signed(_ c: FakeServer.Call?) -> [String?] {
+            [c?.header("X-User-Signature"), c?.header("X-User-Signature-Time"), c?.header("X-User-Session-Time")]
+        }
+        try await identify("alice", "sig-1", time: "1763500000000")
+        var sent = try await eventSent("e1")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(signed(server.calls("track-event").last), ["sig-1", "1763500000000", "1763500000000"])
+        try await sdk.trackScreen("Home")
+        await waitFor { !self.server.calls("track-screen").isEmpty }
+        XCTAssertEqual(signed(server.calls("track-screen").last), ["sig-1", "1763500000000", "1763500000000"])
+        // a newer successful identify (the app's fresh one) replaces them
+        try await identify("alice", "sig-2", time: "1763600000000")
+        sent = try await eventSent("e2")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(signed(server.calls("track-event").last), ["sig-2", "1763600000000", "1763600000000"])
+        // another user without a signature: none
+        try await identify("bob")
+        sent = try await eventSent("e3")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(signed(server.calls("track-event").last), [nil, nil, nil])
+        // reset: none
+        try await identify("alice", "sig-3", time: "1763700000000")
+        try await sdk.resetUser()
+        sent = try await eventSent("e4")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(signed(server.calls("track-event").last), [nil, nil, nil])
+    }
 }

@@ -554,4 +554,30 @@ class SignatureExpiredTest {
         assertEquals(1, api.called("submit-form").size, "alice's answers are not sent as bob")
         assertTrue(log.warnings.value.any { "no longer the current user" in it })
     }
+
+    /** The signature and its time go on every later request of the user until a reset (web 1.6.0-beta.0 bug). */
+    @Test
+    fun the_signature_and_its_time_go_on_every_later_request_until_reset() = runTest {
+        start()
+        fun MockApi.Call.signed() = Triple(header("X-User-Signature"), header("X-User-Signature-Time"), header("X-User-Session-Time"))
+        identify("alice", "sig-1", time = "1763500000000")
+        assertTrue(eventSent("e1"))
+        assertEquals(Triple("sig-1", "1763500000000", "1763500000000"), api.called("track-event").last().signed())
+        Encatch.trackScreen("Home")
+        eventually { api.called("track-screen").isNotEmpty() }
+        assertEquals(Triple("sig-1", "1763500000000", "1763500000000"), api.called("track-screen").last().signed())
+        // a newer successful identify (the app's fresh one) replaces them
+        identify("alice", "sig-2", time = "1763600000000")
+        assertTrue(eventSent("e2"))
+        assertEquals(Triple("sig-2", "1763600000000", "1763600000000"), api.called("track-event").last().signed())
+        // another user without a signature: none
+        identify("bob")
+        assertTrue(eventSent("e3"))
+        assertEquals(Triple(null, null, null), api.called("track-event").last().signed())
+        // reset: none
+        identify("alice", "sig-3", time = "1763700000000")
+        Encatch.resetUser()
+        assertTrue(eventSent("e4"))
+        assertEquals(Triple(null, null, null), api.called("track-event").last().signed())
+    }
 }
