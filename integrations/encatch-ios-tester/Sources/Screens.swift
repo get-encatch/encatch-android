@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Encatch
 
 struct SetupView: View {
@@ -8,11 +9,17 @@ struct SetupView: View {
     @State private var formId = DevDefaults.formId
     @State private var interceptorFormId = ""
     @State private var persistUser: Bool
+    @State private var autoStartVisitor: Bool
+    @State private var automaticScreens: Bool
+    @State private var trackViewControllers: Bool
 
     init(state: TesterState) {
         self.state = state
         _environment = State(initialValue: state.prefs.environment)
         _persistUser = State(initialValue: state.prefs.persistUser)
+        _autoStartVisitor = State(initialValue: state.prefs.autoStartVisitorSession)
+        _automaticScreens = State(initialValue: state.prefs.automaticScreens)
+        _trackViewControllers = State(initialValue: state.prefs.trackViewControllers)
     }
 
     var body: some View {
@@ -92,6 +99,21 @@ struct SetupView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { persistUser.toggle() }
                     .card()
+                    OptionToggle(
+                        title: "Start the session for visitors",
+                        detail: "EncatchConfig.autoStartVisitorSession. Off: no ping and no automatic screens for a visitor until sign-in or startSession().",
+                        isOn: $autoStartVisitor
+                    )
+                    OptionToggle(
+                        title: "Automatic screens",
+                        detail: "The tester's screens go out through trackScreenAutomatically (session rules apply) instead of trackScreen.",
+                        isOn: $automaticScreens
+                    )
+                    OptionToggle(
+                        title: "Track view controllers",
+                        detail: "EncatchConfig.autoTrackScreens: the top-most UIKit view controller is a screen on each viewDidAppear.",
+                        isOn: $trackViewControllers
+                    )
                 }
 
                 Button("Save & continue") {
@@ -100,7 +122,12 @@ struct SetupView: View {
                         apiKey: apiKey.trimmed,
                         formId: formId.trimmed,
                         interceptorFormId: interceptorFormId.trimmed,
-                        persistUser: persistUser
+                        options: SdkOptions(
+                            persistUser: persistUser,
+                            autoStartVisitorSession: autoStartVisitor,
+                            automaticScreens: automaticScreens,
+                            trackViewControllers: trackViewControllers
+                        )
                     )
                 }
                 .buttonStyle(PrimaryButtonStyle())
@@ -542,10 +569,25 @@ struct EventsTabView: View {
     @ObservedObject var state: TesterState
     @State private var customEvent = "test_event"
     @State private var customScreen = "/dashboard/encatch-test"
+    @State private var showUIKitScreens = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionHeader(title: "UIKit screens", icon: "square.stack.3d.up")
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("A UINavigationController with two view controllers, for Setup's \"Track view controllers\" (EncatchConfig.autoTrackScreens): expect DemoCheckout, DemoProfile, then DemoCheckout again on back.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Button("Open UIKit screens") { showUIKitScreens = true }
+                            .buttonStyle(SecondaryButtonStyle())
+                    }
+                    .card()
+                }
+                .fullScreenCover(isPresented: $showUIKitScreens) {
+                    UIKitDemoScreens().ignoresSafeArea()
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionHeader(title: "trackEvent presets", icon: "bolt.fill")
                     VStack(alignment: .leading, spacing: 12) {
@@ -569,7 +611,7 @@ struct EventsTabView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionHeader(title: "trackScreen presets", icon: "rectangle.on.rectangle")
                     VStack(alignment: .leading, spacing: 12) {
-                        ChipGrid(items: trackScreenPresets) { state.trackScreen($0) }
+                        ChipGrid(items: trackScreenPresets) { state.trackScreenManually($0) }
                         Divider()
                         FieldLabel(text: "Custom screen")
                         HStack(spacing: 10) {
@@ -577,7 +619,7 @@ struct EventsTabView: View {
                                 .textFieldStyle(FilledFieldStyle())
                                 .autocapitalization(.none)
                                 .disableAutocorrection(true)
-                            Button("Track") { state.trackScreen(customScreen.trimmed) }
+                            Button("Track") { state.trackScreenManually(customScreen.trimmed) }
                                 .buttonStyle(SecondaryButtonStyle())
                                 .frame(width: 84)
                                 .disabled(customScreen.trimmed.isEmpty)
@@ -839,5 +881,63 @@ struct RouteNotFoundView: View {
         .padding(24)
         .screenBackground()
         .onAppear { state.trackScreen("RouteNotFound") }
+    }
+}
+
+/// A Setup option row: the whole row toggles, not only the switch.
+private struct OptionToggle: View {
+    let title: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            Toggle(title, isOn: $isOn).labelsHidden()
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { isOn.toggle() }
+        .card()
+    }
+}
+
+/// The "UIKit screens" demo: a navigation stack of plain UIKit view controllers.
+private struct UIKitDemoScreens: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        UINavigationController(rootViewController: DemoCheckoutViewController())
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+}
+
+final class DemoCheckoutViewController: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Checkout (UIKit)"
+        view.backgroundColor = .systemBackground
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
+            self?.navigationController?.dismiss(animated: true)
+        })
+        let next = UIButton(type: .system, primaryAction: UIAction(title: "Open profile") { [weak self] _ in
+            self?.navigationController?.pushViewController(DemoProfileViewController(), animated: true)
+        })
+        next.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(next)
+        NSLayoutConstraint.activate([
+            next.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            next.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+    }
+}
+
+final class DemoProfileViewController: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Profile (UIKit)"
+        view.backgroundColor = .secondarySystemBackground
     }
 }

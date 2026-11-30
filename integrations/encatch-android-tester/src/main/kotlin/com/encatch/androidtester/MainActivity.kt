@@ -117,6 +117,7 @@ private fun TesterApp(prefs: TesterPrefs, usersStore: TestUsersStore, scope: Cor
     // Encatch.init once at startup; this tester must do the same on every process start, not
     // just the first-run Setup pass (identifyUser/showForm silently no-op un-initialized).
     suspend fun initializeSdk() {
+        TesterScreenMode.automatic = prefs.automaticScreens
         // the E8 helpers talk to the mock-server only: nothing is sent to a real API host
         MockSignature.baseUrl = (prefs.apiBaseUrl ?: prefs.environment.apiBaseUrl).trimEnd('/')
             .takeIf { prefs.environment == TesterEnvironment.MOCK }
@@ -127,6 +128,8 @@ private fun TesterApp(prefs: TesterPrefs, usersStore: TestUsersStore, scope: Cor
                 webHost = prefs.webHost ?: prefs.environment.webHost,
                 debugMode = true,
                 persistUserAcrossRestarts = prefs.persistUser,
+                autoStartVisitorSession = prefs.autoStartVisitorSession,
+                autoTrackScreens = prefs.trackActivities,
                 // E8: the secure signature expired — report it, get a fresh one from "the app's
                 // server" (the mock-server) and identify again, as the docs recommend
                 onSignatureExpired = { info ->
@@ -176,7 +179,7 @@ private fun TesterApp(prefs: TesterPrefs, usersStore: TestUsersStore, scope: Cor
     // The login screen is tracked like Home is (a host app tracks the screens it shows), once the
     // SDK is initialized.
     LaunchedEffect(screen, sdkReady) {
-        if (sdkReady && screen == Screen.Login) Encatch.trackScreen("Login")
+        if (sdkReady && screen == Screen.Login) trackTesterScreen("Login")
     }
 
     // Registered once for the process lifetime, same as a real host app would at startup.
@@ -219,15 +222,18 @@ private fun TesterApp(prefs: TesterPrefs, usersStore: TestUsersStore, scope: Cor
         when (val current = screen) {
             Screen.Setup -> SetupScreen(
                 initialEnvironment = prefs.environment,
-                initialPersistUser = prefs.persistUser,
-                onContinue = { environment, apiKey, formId, interceptorFormId, persistUser ->
+                initialOptions = SdkOptions(prefs.persistUser, prefs.autoStartVisitorSession, prefs.automaticScreens, prefs.trackActivities),
+                onContinue = { environment, apiKey, formId, interceptorFormId, options ->
                     prefs.environment = environment
                     prefs.apiKey = apiKey
                     prefs.formId = formId
                     prefs.apiBaseUrl = environment.apiBaseUrl
                     prefs.webHost = environment.webHost
                     prefs.interceptorFormId = interceptorFormId.ifBlank { null }
-                    prefs.persistUser = persistUser
+                    prefs.persistUser = options.persistUser
+                    prefs.autoStartVisitorSession = options.autoStartVisitorSession
+                    prefs.automaticScreens = options.automaticScreens
+                    prefs.trackActivities = options.trackActivities
                     scope.launch {
                         initializeSdk()
                         sdkReady = true

@@ -92,8 +92,8 @@ private fun HeroHeader(title: String, caption: String, avatar: (@Composable () -
 @Composable
 fun SetupScreen(
     initialEnvironment: TesterEnvironment,
-    initialPersistUser: Boolean,
-    onContinue: (environment: TesterEnvironment, apiKey: String, formId: String, interceptorFormId: String, persistUser: Boolean) -> Unit,
+    initialOptions: SdkOptions,
+    onContinue: (environment: TesterEnvironment, apiKey: String, formId: String, interceptorFormId: String, options: SdkOptions) -> Unit,
 ) {
     var environment by remember { mutableStateOf(initialEnvironment) }
     // Prefilled (still editable) from the developer-local dev-tester-defaults.properties
@@ -101,7 +101,10 @@ fun SetupScreen(
     var apiKey by remember { mutableStateOf(BuildConfig.DEV_DEFAULT_API_KEY) }
     var formId by remember { mutableStateOf(BuildConfig.DEV_DEFAULT_FORM_ID) }
     var interceptorFormId by remember { mutableStateOf("") }
-    var persistUser by remember { mutableStateOf(initialPersistUser) }
+    var persistUser by remember { mutableStateOf(initialOptions.persistUser) }
+    var autoStartVisitor by remember { mutableStateOf(initialOptions.autoStartVisitorSession) }
+    var automaticScreens by remember { mutableStateOf(initialOptions.automaticScreens) }
+    var trackActivities by remember { mutableStateOf(initialOptions.trackActivities) }
 
     Column(
         Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState()).imePadding(),
@@ -175,11 +178,32 @@ fun SetupScreen(
                     Switch(checked = persistUser, onCheckedChange = null)
                 }
             }
+            OptionSwitch(
+                title = "Start the session for visitors",
+                detail = "EncatchConfig.autoStartVisitorSession. Off: no ping and no automatic screens for a visitor until sign-in or startSession().",
+                checked = autoStartVisitor,
+                onChange = { autoStartVisitor = it },
+            )
+            OptionSwitch(
+                title = "Automatic screens",
+                detail = "The tester's screens go out through Encatch.trackScreenAutomatically (session rules apply) instead of trackScreen.",
+                checked = automaticScreens,
+                onChange = { automaticScreens = it },
+            )
+            OptionSwitch(
+                title = "Track activities",
+                detail = "EncatchConfig.autoTrackScreens: the activity in focus is a screen (here always MainActivity).",
+                checked = trackActivities,
+                onChange = { trackActivities = it },
+            )
         }
 
         PrimaryPillButton(
             text = "Save & continue",
-            onClick = { onContinue(environment, apiKey.trim(), formId.trim(), interceptorFormId.trim(), persistUser) },
+            onClick = {
+                val options = SdkOptions(persistUser, autoStartVisitor, automaticScreens, trackActivities)
+                onContinue(environment, apiKey.trim(), formId.trim(), interceptorFormId.trim(), options)
+            },
             enabled = apiKey.isNotBlank() && formId.isNotBlank(),
         )
         Spacer(Modifier.height(12.dp))
@@ -352,7 +376,7 @@ fun HomeScreen(
     onEditProfile: () -> Unit,
 ) {
     LaunchedEffect(Unit) {
-        Encatch.trackScreen("Home")
+        trackTesterScreen("Home")
         Encatch.trackEvent("home_viewed")
     }
 
@@ -501,7 +525,7 @@ private fun PresetCard(
 
 @Composable
 fun EventsScreen(onTrackEvent: (String) -> Unit, onTrackScreen: (String) -> Unit) {
-    LaunchedEffect(Unit) { Encatch.trackScreen("Events") }
+    LaunchedEffect(Unit) { trackTesterScreen("Events") }
     var customEvent by remember { mutableStateOf("test_event") }
     var customScreen by remember { mutableStateOf("/dashboard/encatch-test") }
 
@@ -576,7 +600,7 @@ private fun InlineSlot(content: @Composable () -> Unit) {
 
 @Composable
 fun InlineExactScreen(exactFormId: String, onShowExact: () -> Unit) {
-    LaunchedEffect(Unit) { Encatch.trackScreen("InlineExact") }
+    LaunchedEffect(Unit) { trackTesterScreen("InlineExact") }
     Column(
         Modifier.padding(horizontal = 20.dp, vertical = 16.dp).verticalScroll(rememberScrollState()).imePadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -598,7 +622,7 @@ fun InlineExactScreen(exactFormId: String, onShowExact: () -> Unit) {
 
 @Composable
 fun InlineAnyScreen(onShowWildcard: (String) -> Unit, onTriggerFallback: () -> Unit) {
-    LaunchedEffect(Unit) { Encatch.trackScreen("InlineAny") }
+    LaunchedEffect(Unit) { trackTesterScreen("InlineAny") }
     var wildcardFormId by remember { mutableStateOf("") }
 
     Column(
@@ -679,7 +703,7 @@ fun SettingsScreen(
     onSetCountry: (String) -> Unit,
     onChangeSetup: () -> Unit,
 ) {
-    LaunchedEffect(Unit) { Encatch.trackScreen("Settings") }
+    LaunchedEffect(Unit) { trackTesterScreen("Settings") }
     var showLocaleDialog by remember { mutableStateOf(false) }
     var showCountryDialog by remember { mutableStateOf(false) }
 
@@ -773,7 +797,7 @@ private fun TerminalRouteScreen(
 
 @Composable
 fun BillingScreen(route: String, onBackToHome: () -> Unit) {
-    LaunchedEffect(Unit) { Encatch.trackScreen("Billing") }
+    LaunchedEffect(Unit) { trackTesterScreen("Billing") }
     TerminalRouteScreen(
         icon = Icons.Filled.ShoppingCart,
         iconTint = MaterialTheme.colorScheme.ink,
@@ -786,7 +810,7 @@ fun BillingScreen(route: String, onBackToHome: () -> Unit) {
 
 @Composable
 fun RouteNotFoundScreen(route: String, onGoBack: () -> Unit) {
-    LaunchedEffect(Unit) { Encatch.trackScreen("RouteNotFound") }
+    LaunchedEffect(Unit) { trackTesterScreen("RouteNotFound") }
     TerminalRouteScreen(
         icon = Icons.Filled.Info,
         iconTint = Color(0xFFE8A33D),
@@ -795,4 +819,40 @@ fun RouteNotFoundScreen(route: String, onGoBack: () -> Unit) {
         buttonLabel = "Go back",
         onButton = onGoBack,
     )
+}
+
+/**
+ * Tracks one of the tester's screens the way Setup asked: as an automatic screen
+ * (`Encatch.trackScreenAutomatically`, the session rules apply) or with `Encatch.trackScreen`.
+ */
+object TesterScreenMode {
+    @Volatile var automatic: Boolean = false
+}
+
+suspend fun trackTesterScreen(name: String) {
+    if (TesterScreenMode.automatic) Encatch.trackScreenAutomatically(name) else Encatch.trackScreen(name)
+}
+
+/** Setup's SDK options. */
+data class SdkOptions(
+    val persistUser: Boolean,
+    val autoStartVisitorSession: Boolean,
+    val automaticScreens: Boolean,
+    val trackActivities: Boolean,
+)
+
+@Composable
+private fun OptionSwitch(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    TesterCard {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = checked, onCheckedChange = null)
+        }
+    }
 }

@@ -111,8 +111,11 @@ final class TesterState: ObservableObject {
         }
     }
 
-    func saveSetupAndInit(environment: TesterEnvironment, apiKey: String, formId: String, interceptorFormId: String, persistUser: Bool) {
-        prefs.persistUser = persistUser
+    func saveSetupAndInit(environment: TesterEnvironment, apiKey: String, formId: String, interceptorFormId: String, options: SdkOptions) {
+        prefs.persistUser = options.persistUser
+        prefs.autoStartVisitorSession = options.autoStartVisitorSession
+        prefs.automaticScreens = options.automaticScreens
+        prefs.trackViewControllers = options.trackViewControllers
         prefs.environment = environment
         prefs.apiKey = apiKey
         prefs.formId = formId
@@ -136,6 +139,8 @@ final class TesterState: ObservableObject {
             webHost: environment.webHost,
             debugMode: true,
             persistUserAcrossRestarts: prefs.persistUser,
+            autoStartVisitorSession: prefs.autoStartVisitorSession,
+            autoTrackScreens: prefs.trackViewControllers,
             // Unconditionally blocks the configured interceptor form id and queues it for the
             // InterceptorCarousel — demonstrates fully replacing the SDK's modal with a
             // custom-rendered native form.
@@ -250,13 +255,23 @@ final class TesterState: ObservableObject {
         Task { try? await Encatch.shared.trackEvent(eventName) }
     }
 
+    /// One of the tester's screens: an automatic screen (session rules apply) when Setup asked for it.
     func trackScreen(_ name: String) {
+        if prefs.automaticScreens {
+            Encatch.shared.trackScreenAutomatically(name)
+        } else {
+            Task { try? await Encatch.shared.trackScreen(name) }
+        }
+    }
+
+    /// The Events screen's preset and custom buttons: always the app's own trackScreen.
+    func trackScreenManually(_ name: String) {
         Task { try? await Encatch.shared.trackScreen(name) }
     }
 
     func trackHomeViewed() {
+        trackScreen("Home")
         Task {
-            try? await Encatch.shared.trackScreen("Home")
             try? await Encatch.shared.trackEvent("home_viewed")
         }
     }
@@ -300,4 +315,12 @@ private extension TestUser {
         if !displayName.isEmpty { fields["display_name"] = .string(displayName) }
         return fields.isEmpty ? nil : UserTraits(set: fields)
     }
+}
+
+/// Setup's SDK options.
+struct SdkOptions {
+    var persistUser: Bool
+    var autoStartVisitorSession: Bool
+    var automaticScreens: Bool
+    var trackViewControllers: Bool
 }

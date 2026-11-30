@@ -50,6 +50,9 @@ final class TesterPrefs {
         static let environment = "encatch_tester_environment"
         static let userName = "encatch_tester_user_name"
         static let persistUser = "encatch_tester_persist_user"
+        static let autoStartVisitorSession = "encatch_tester_auto_start_visitor_session"
+        static let automaticScreens = "encatch_tester_automatic_screens"
+        static let trackViewControllers = "encatch_tester_track_view_controllers"
     }
 
     var apiKey: String? {
@@ -91,6 +94,24 @@ final class TesterPrefs {
     var persistUser: Bool {
         get { defaults.object(forKey: Keys.persistUser) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Keys.persistUser) }
+    }
+
+    /// `EncatchConfig.autoStartVisitorSession` (Setup's "Start the session for visitors").
+    var autoStartVisitorSession: Bool {
+        get { defaults.object(forKey: Keys.autoStartVisitorSession) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.autoStartVisitorSession) }
+    }
+
+    /// The tester's screens go out as automatic screens (`trackScreenAutomatically`).
+    var automaticScreens: Bool {
+        get { defaults.object(forKey: Keys.automaticScreens) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.automaticScreens) }
+    }
+
+    /// `EncatchConfig.autoTrackScreens`: UIKit view controllers are tracked.
+    var trackViewControllers: Bool {
+        get { defaults.object(forKey: Keys.trackViewControllers) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.trackViewControllers) }
     }
 
     var isSetupComplete: Bool {

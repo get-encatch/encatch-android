@@ -5,6 +5,43 @@ SDK-facing changes to the published packages (`com.encatch:core` / `:android` / 
 Package). Kotlin versions 0.1.0 and 0.1.1 are also on Maven Central. Tester-app and tooling
 changes are not listed.
 
+## Unreleased
+
+Kotlin and Swift, as the React Native and Flutter SDKs: the visitor session starts at launch, and
+screens can be tracked automatically.
+
+### Added
+
+- **`autoStartVisitorSession` in `EncatchConfig` (default true).** `init` / `initialize` now starts
+  the session (the background ping), for visitors too. With false, a visitor gets no ping and no
+  automatic screens until `identifyUser` succeeds (the current screen is then sent once) or the app
+  calls `startSession()`. A user restored with their id always starts, and a saved `stopSession()`
+  still wins. Also on the KMP and Compose `EncatchConfig` and the Objective-C bridge.
+- **Automatic screens.** `Encatch.trackScreenAutomatically(name)` sends a screen from navigation
+  code under the session rules: not sent while a visitor's session isn't running or after
+  `stopSession()`, but remembered, so the session start sends the current screen; before init it
+  is sent by the launch start; screens go out in order. `trackScreen` is still always sent.
+- **`autoTrackScreens` in `EncatchConfig` (default false).** Android: the activity in focus is a
+  screen, named by its class (`CheckoutActivity`). iOS: the top-most UIKit view controller is a
+  screen on each appearance and after a sheet closes, named by its type without "ViewController"
+  (`Checkout`). Coming back to the same screen, a rotation, Encatch's survey and Apple's own
+  controllers are not new screens. Leave it off in Compose and SwiftUI apps.
+- **`EncatchScreenTracker(screenName)` in the Compose SDK.** Put it once near the root with the
+  current screen's name (for example the navigation destination's route); each new name is tracked
+  automatically, on Android and iOS, with any navigation library.
+- **`skippedScreens` in `EncatchConfig`.** Automatic screens that are never sent (ignoring case).
+
+### Changed
+
+- **The session starts at launch.** Before, the native SDKs started no session until an identify
+  or `startSession()`. Apps that call `startSession()` right after init now send a second launch
+  ping; set `autoStartVisitorSession = false` to keep the old behaviour for visitors.
+- **`resetUser()` keeps the ping running as a visitor** (with `autoStartVisitorSession` true), on
+  the regular interval with no extra ping at the reset, so Immediate and Delayed surveys can reach
+  signed-out visitors. With false, sign-out stops the ping and automatic screens at once.
+- **After `clearAll()`**, nothing automatic (ping or automatic screens) runs, even after the next
+  init, until `startSession()` or a successful identify. The app's own calls are still sent.
+
 ## 0.2.0-beta.7
 
 Kotlin and Swift (both packages are at 0.2.0-beta.7 again), as the React Native SDK 1.5.0.

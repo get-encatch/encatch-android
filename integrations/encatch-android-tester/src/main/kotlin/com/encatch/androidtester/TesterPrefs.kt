@@ -60,6 +60,21 @@ class TesterPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_PERSIST_USER, true)
         set(value) = prefs.edit().putBoolean(KEY_PERSIST_USER, value).apply()
 
+    /** `EncatchConfig.autoStartVisitorSession` (Setup's "Start the session for visitors"). */
+    var autoStartVisitorSession: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_START_VISITOR, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_START_VISITOR, value).apply()
+
+    /** The tester's screens go out as automatic screens (`Encatch.trackScreenAutomatically`). */
+    var automaticScreens: Boolean
+        get() = prefs.getBoolean(KEY_AUTOMATIC_SCREENS, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUTOMATIC_SCREENS, value).apply()
+
+    /** `EncatchConfig.autoTrackScreens`: the activity in focus is tracked (here always MainActivity). */
+    var trackActivities: Boolean
+        get() = prefs.getBoolean(KEY_TRACK_ACTIVITIES, false)
+        set(value) = prefs.edit().putBoolean(KEY_TRACK_ACTIVITIES, value).apply()
+
     val isSetupComplete: Boolean
         get() = !apiKey.isNullOrBlank() && !formId.isNullOrBlank()
 
@@ -76,6 +91,9 @@ class TesterPrefs(context: Context) {
         const val KEY_ENVIRONMENT = "environment"
         const val KEY_USER_NAME = "user_name"
         const val KEY_PERSIST_USER = "persist_user"
+        const val KEY_AUTO_START_VISITOR = "auto_start_visitor_session"
+        const val KEY_AUTOMATIC_SCREENS = "automatic_screens"
+        const val KEY_TRACK_ACTIVITIES = "track_activities"
     }
 }
 

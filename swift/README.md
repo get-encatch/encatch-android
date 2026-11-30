@@ -147,9 +147,21 @@ struct ContentView: View {
   reach the SDK in the order they were made (so `resetUser()` then `identifyUser(…)` signs the new
   user in); `showForm` and `submitForm`, which wait for a server reply, don't hold up the other
   calls. To use a call's result, `await` the `Encatch.shared` method instead.
-- Unlike React Native's and Flutter's providers, it starts no session at launch: as everywhere in
-  the native SDKs, the session starts when an identify succeeds or the app calls `startSession()`.
-- Screens aren't tracked automatically: add `.encatchTrackScreen("Name")` to each screen.
+- Like React Native's and Flutter's providers, the session starts at launch (`initialize` starts
+  it), for visitors too. `EncatchConfig(autoStartVisitorSession: false)` holds it for visitors until
+  an identify succeeds or the app calls `startSession()`.
+- SwiftUI screens aren't tracked automatically: add `.encatchTrackScreen("Name")` to each screen.
+  UIKit apps can set `EncatchConfig(autoTrackScreens: true)` instead (see below).
+
+### Automatic screens
+
+- `EncatchConfig(autoTrackScreens: true)` tracks UIKit screens: on each appearance, and after a
+  sheet or popover closes, the top-most view controller is the screen, named by its type without
+  "ViewController" (`CheckoutViewController` → `Checkout`). Off by default.
+- `Encatch.shared.trackScreenAutomatically("Name")` sends a screen from your own navigation code
+  under the same rules: not sent while a visitor's session isn't running or after `stopSession()`
+  (the current screen then goes out when the session starts). `trackScreen` is always sent.
+- `EncatchConfig(skippedScreens: ["Splash"])` lists automatic screens never sent (ignoring case).
 
 ### Inline forms
 
