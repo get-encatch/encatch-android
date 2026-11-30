@@ -22,9 +22,9 @@ import SwiftUI
 /// `@EnvironmentObject var encatch: EncatchContext`. Screens are not tracked automatically: use
 /// `.encatchTrackScreen("Home")` on each screen.
 ///
-/// Unlike React Native's and Flutter's providers it starts no session at launch: as everywhere in
-/// the native SDKs, the session (and its ping) starts when an identify succeeds or the app calls
-/// `Encatch.shared.startSession()`.
+/// Like React Native's and Flutter's providers, the session starts at launch (the SDK's
+/// `initialize` does it), for visitors too; `EncatchConfig.autoStartVisitorSession = false` holds it
+/// for visitors until an identify succeeds or the app calls `Encatch.shared.startSession()`.
 @available(iOS 15.0, macOS 12.0, *)
 public struct EncatchProvider<Content: View>: View {
     private let apiKey: String

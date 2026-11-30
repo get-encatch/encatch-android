@@ -9,6 +9,7 @@ final class EncatchContextTests: XCTestCase {
 
     private func makeContext(_ server: FakeServer, defaults: UserDefaults = makeTestDefaults(), logger: RecordingLogger = RecordingLogger()) -> (Encatch, EncatchContext) {
         let sdk = Encatch()
+        sdk.startSessionAtInit = false
         sdk.transportForTesting = server.transport
         sdk.storageDefaultsForTesting = defaults
         sdk.loggerForTesting = logger

@@ -284,7 +284,13 @@ public final class Encatch: @unchecked Sendable {
     private var themeState: Theme = .system
 
     // Current screen
-    private var currentScreen: String?
+    /// Read and written under [visitorLock] (automatic trackers write it from the main thread while
+    /// pings read it from the pool).
+    private var currentScreenState: String?
+    private var currentScreen: String? {
+        get { withVisitorLock { currentScreenState } }
+        set { withVisitorLock { currentScreenState = newValue } }
+    }
 
     // Ids
     private var deviceIdState: String?
@@ -315,6 +321,34 @@ public final class Encatch: @unchecked Sendable {
     // Session control
     private var isSessionPaused = false
     private var isSessionStopped = false
+
+    // Visitor session (RN 1.5.0 items 1, 3, 5). Read and written under [visitorLock].
+    private let visitorLock = NSLock()
+    private func withVisitorLock<T>(_ body: () -> T) -> T {
+        visitorLock.lock()
+        defer { visitorLock.unlock() }
+        return body()
+    }
+    /// `EncatchConfig.autoStartVisitorSession`: read at initialize, applied at launch and on resetUser().
+    private var autoStartVisitorSessionState = true
+    /// `EncatchConfig.skippedScreens`: automatic screens that are never tracked (case-insensitive).
+    private var skippedScreens: [String] = []
+    /// A visitor's session isn't running: no ping and no automatic screens (they are remembered as the
+    /// current screen) until startSession() or a successful identify. Set at launch for a visitor with
+    /// autoStartVisitorSession false, on resetUser() with it false, and by clearAll().
+    private var visitorQuietState = false
+    /// clearAll() ran in this app run: the next initialize() starts nothing until startSession() or an identify.
+    private var quietAfterClearAll = false
+    /// A session ran in this app run (at launch, startSession() or an identify): resetUser() then keeps
+    /// it pinging as a visitor (autoStartVisitorSession true). A session that never ran isn't started.
+    private var sessionRequested = false
+    /// An automatic screen seen before initialize(): becomes the current screen once it has the config.
+    private var autoScreenBeforeInit: String?
+    /// The last automatic screen's send: each waits for the one before, so they go out in order.
+    private var autoScreenTail: Task<Void, Never>?
+    private var visitorQuiet: Bool { withVisitorLock { visitorQuietState } }
+    /// Tests: whether initialize() starts the session (as an app launch does). Off in tests that don't test it.
+    var startSessionAtInit = true
 
     // App version
     private var appVersionState: String = "1.0.0"
@@ -371,6 +405,8 @@ public final class Encatch: @unchecked Sendable {
             // Fully cancel-and-await the old ping loop and any still-draining retry-queue flush
             // before reassigning shared state below — see the comment above.
             logger.debug("SDK already initialized — reconfiguring with new apiKey/config")
+            // automatic screens seen while reconfiguring are only remembered (the launch start decides)
+            withVisitorLock { visitorQuietState = true }
             let oldSessionManager = sessionManager
             let oldRetryFlushTask = retryFlushTask
             rateLimiter?.clear()
@@ -423,6 +459,10 @@ public final class Encatch: @unchecked Sendable {
         if let theme = config?.theme { themeState = theme }
         onBeforeShowForm = config?.onBeforeShowForm
         withStateLock { onSignatureExpired = config?.onSignatureExpired }
+        withVisitorLock {
+            autoStartVisitorSessionState = config?.autoStartVisitorSession ?? true
+            skippedScreens = config?.skippedScreens ?? []
+        }
 
         logger.debug("Initializing SDK...")
 
@@ -512,12 +552,77 @@ public final class Encatch: @unchecked Sendable {
             feedbackTransactions = storage.getFeedbackTransactions(identityKey: "anonymous")
         }
 
+        // a screen an automatic tracker saw before initialize() is the current screen (sent by the launch start)
+        if let screen = withVisitorLock({ () -> String? in
+            defer { autoScreenBeforeInit = nil }
+            return autoScreenBeforeInit
+        }), !isFullScreenState, !isSkippedScreen(screen) {
+            currentScreen = screen
+        }
+
+        // decided before the SDK is marked initialized, so an automatic screen arriving in between
+        // already sees the visitor's quiet
+        let startNow = decideLaunchStart()
+
         initialized = true
 
         let flushQueue = self.retryQueue!
         retryFlushTask = Task { await flushQueue.flush() }
         pendingReinitTask = nil
         logger.debug("SDK initialized. deviceId: \(deviceIdState ?? "nil")")
+
+        // a screen a tracker remembered while this ran, after it was taken above: handle it now
+        if let late = withVisitorLock({ () -> String? in
+            defer { autoScreenBeforeInit = nil }
+            return autoScreenBeforeInit
+        }) {
+            trackScreenAutomatically(late)
+        }
+
+        if startNow { try? await startSession() }
+    }
+
+    /// The launch start (RN's EncatchProvider): the session starts at every initialize(), for visitors
+    /// too, unless a saved stopSession() is in effect, clearAll() ran in this app run, or
+    /// autoStartVisitorSession is false and the user is a visitor (then nothing automatic runs until
+    /// startSession() or a successful identify). A user restored with their id always starts.
+    private func decideLaunchStart() -> Bool {
+        enum Launch { case clearedAll, off, stopped, quiet, start }
+        let identified = hasIdentity
+        let launch: Launch = withVisitorLock {
+            let launch: Launch
+            if quietAfterClearAll {
+                launch = .clearedAll
+            } else if !startSessionAtInit {
+                launch = .off
+            } else if isSessionStopped {
+                launch = .stopped
+            } else if !autoStartVisitorSessionState && !identified {
+                launch = .quiet
+            } else {
+                launch = .start
+            }
+            if launch != .clearedAll && launch != .off { sessionRequested = true }
+            // one write: never false in between for a visitor who stays quiet
+            visitorQuietState = launch == .clearedAll || launch == .quiet
+            return launch
+        }
+        switch launch {
+        case .clearedAll:
+            logger.debug("session not started at launch: clearAll() ran; it starts on startSession() or a successful identify")
+        case .stopped:
+            logger.debug("session not started at launch: stopSession() is in effect until startSession() or identifyUser()")
+        case .quiet:
+            logger.debug("visitor session not started at launch: autoStartVisitorSession is false")
+        case .off, .start:
+            break
+        }
+        return launch == .start
+    }
+
+    private func isSkippedScreen(_ screenName: String) -> Bool {
+        let skipped = withVisitorLock { skippedScreens }
+        return skipped.contains { $0.caseInsensitiveCompare(screenName) == .orderedSame }
     }
 
     // ============================================================================
@@ -707,7 +812,16 @@ public final class Encatch: @unchecked Sendable {
         let identity = withStateLock { (userNameState, userIdState) }
         EncatchInternalEmitter.shared.emit(.userIdentified(userName: identity.0, userId: identity.1))
 
-        try? await startSession(StartSessionOptions(skipImmediatePing: true, skipImmediateTrackScreen: true))
+        // no immediate ping or screen, except that a visitor whose session wasn't running
+        // (autoStartVisitorSession false, or after clearAll) sends the current screen once: the app
+        // usually navigated before this reply, and that screen was held back
+        // a reset or another identify ran while this reply was applied: it must not start a session
+        if userNameStateSnapshot != userName {
+            logger.debug("identify reply for \"\(userName)\" not applied further: no longer the current user")
+            return
+        }
+        let wasVisitorQuiet = visitorQuiet
+        try? await startSession(StartSessionOptions(skipImmediatePing: true, skipImmediateTrackScreen: !wasVisitorQuiet))
 
         if let pingAgainIn = meta.pingAgainIn, pingAgainIn > 0 {
             sessionManager.scheduleNextPing(delayMs: Int64(pingAgainIn * 1000))
@@ -1171,6 +1285,14 @@ public final class Encatch: @unchecked Sendable {
         guard initialized, !isFullScreenState else { return }
 
         currentScreen = screenName
+        await sendScreen(screenName)
+    }
+
+    /// Sends track-screen for `screenName` without touching the current screen: the automatic-screen
+    /// queue and startSession()'s re-send run after the app may have moved on, and must not make an
+    /// older screen current again.
+    private func sendScreen(_ screenName: String) async {
+        guard initialized, !isFullScreenState else { return }
         // rate limited: the current screen is still remembered (it goes with the next ping)
         if rateLimiter.isPaused(.tracking) {
             logger.debug("trackScreen \"\(screenName)\" skipped: rate limited")
@@ -1206,6 +1328,56 @@ public final class Encatch: @unchecked Sendable {
         }
 
         Task { await self.retryQueue.flush() }
+    }
+
+    /// A screen seen by an automatic screen tracker: Encatch's own (UIKit), or an app's navigation
+    /// code that wants the same rules. Unlike `trackScreen`, which is always sent:
+    /// - screens in `EncatchConfig.skippedScreens` are ignored;
+    /// - while stopSession() is in effect, or a visitor's session isn't running
+    ///   (`autoStartVisitorSession` false, or after clearAll()), it isn't sent but is remembered, so
+    ///   startSession() or a successful identify sends the current screen;
+    /// - before initialize() it is remembered and sent by the launch start.
+    ///
+    /// Returns at once; screens are sent in the order they were seen.
+    public func trackScreenAutomatically(_ screenName: String) {
+        guard !screenName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if !initialized {
+            withVisitorLock { autoScreenBeforeInit = screenName }
+            // initialize() finished meanwhile and may have missed it: take it back and handle it now
+            guard initialized else { return }
+            withVisitorLock { if autoScreenBeforeInit == screenName { autoScreenBeforeInit = nil } }
+        }
+        if isSkippedScreen(screenName) {
+            logger.debug("automatic screen \"\(screenName)\" not tracked: in skippedScreens")
+            return
+        }
+        if isFullScreenState { return }
+        // the check and the current screen in one step, so a session start in between either sees
+        // this screen or this call sees the start
+        let heldBecause: String? = withVisitorLock {
+            currentScreenState = screenName
+            if isSessionStopped { return "stopSession() is in effect" }
+            if visitorQuietState { return "visitor session not started" }
+            return nil
+        }
+        if let heldBecause {
+            logger.debug("automatic screen \"\(screenName)\" not sent: \(heldBecause)")
+            return
+        }
+        // the current screen at once (a ping or an identify in between sees it), sent in order
+        queueScreen(screenName)
+    }
+
+    private func queueScreen(_ screenName: String) {
+        withVisitorLock {
+            let previous = autoScreenTail
+            autoScreenTail = Task { [self] in
+                await previous?.value
+                // went quiet or stopped after it was seen (a reset, a stop): it stays the current screen only
+                if isSessionStopped || visitorQuiet { return }
+                await sendScreen(screenName)
+            }
+        }
     }
 
     // ============================================================================
@@ -1657,6 +1829,7 @@ public final class Encatch: @unchecked Sendable {
     // ============================================================================
 
     public func clearAll() async throws {
+        let wasInitialized = initialized || storage != nil
         sessionManager?.stopPingInterval()
         cancelPendingAutoShow()
 
@@ -1709,6 +1882,17 @@ public final class Encatch: @unchecked Sendable {
         pendingResponses = [:]
         isSessionPaused = false
         isSessionStopped = false
+        // consent withdrawn: automatic tracking (ping and automatic screens) stays off after the next
+        // initialize() too, until startSession() or a successful identify (RN 1.5.0 item 5)
+        withVisitorLock {
+            // (a clearAll() before the first initialize() of the app run is not a withdrawal during it)
+            if wasInitialized {
+                visitorQuietState = true
+                quietAfterClearAll = true
+            }
+            sessionRequested = false
+            autoScreenBeforeInit = nil
+        }
 
         EncatchInternalEmitter.shared.emit(.userIdentified(userName: nil, userId: nil))
         await queue?.clear()
@@ -1723,6 +1907,13 @@ public final class Encatch: @unchecked Sendable {
 
         isSessionStopped = false
         isSessionPaused = false
+        // the explicit start (a successful identify calls it too) also ends a visitor's quiet
+        let screenNow: String? = withVisitorLock {
+            visitorQuietState = false
+            quietAfterClearAll = false
+            sessionRequested = true
+            return currentScreenState
+        }
         storage.clearSessionStopped()
 
         if isFullScreenState { return }
@@ -1734,9 +1925,8 @@ public final class Encatch: @unchecked Sendable {
             Task { try? await self.doPing() }
         }
         if options?.skipImmediateTrackScreen != true {
-            if let screen = currentScreen {
-                Task { try? await self.trackScreen(screen) }
-            }
+            // through the automatic-screen queue: in order with screens seen just before or after
+            if let screen = screenNow { queueScreen(screen) }
         }
     }
 
@@ -1777,6 +1967,10 @@ public final class Encatch: @unchecked Sendable {
 
     public func resetUser() async throws {
         guard initialized else { throw EncatchNotInitializedException() }
+        // With autoStartVisitorSession false, quiet at once: apps navigate to their sign-in screen
+        // straight after calling this, before the reset has finished, and that automatic screen must
+        // not go out as a visitor.
+        withVisitorLock { if !autoStartVisitorSessionState { visitorQuietState = true } }
         await identityOps.run { await self.resetNow() }
     }
 
@@ -1823,8 +2017,20 @@ public final class Encatch: @unchecked Sendable {
         isSessionPaused = false
         isSessionStopped = false
         storage.clearSessionStopped()
-        sessionManager?.stopPingInterval()
         cancelPendingAutoShow()
+        // Sign-out (RN 1.5.0 item 3). autoStartVisitorSession false: quiet again (no ping, no automatic
+        // screens). Otherwise the session carries on as a visitor: the ping keeps running on the regular
+        // interval (no extra ping now), like automatic screens do. A session that never ran in this app
+        // run, full-screen mode and a clearAll() not yet followed by a start don't start one.
+        let keepPinging: Bool = withVisitorLock {
+            visitorQuietState = !autoStartVisitorSessionState || quietAfterClearAll
+            return !visitorQuietState && sessionRequested
+        }
+        if keepPinging && !isFullScreenState {
+            sessionManager?.startPingInterval()
+        } else {
+            sessionManager?.stopPingInterval()
+        }
 
         EncatchInternalEmitter.shared.emit(.userIdentified(userName: nil, userId: nil))
     }
@@ -1899,6 +2105,12 @@ public final class Encatch: @unchecked Sendable {
     }
 
     private func doPing() async throws {
+        // a ping already scheduled when the app went quiet (resetUser() with autoStartVisitorSession
+        // false) must not go out as a visitor
+        if visitorQuiet {
+            logger.debug("ping skipped: visitor session not started")
+            return
+        }
         if rateLimiter.isPaused(.tracking) {
             logger.debug("ping skipped: rate limited")
             return

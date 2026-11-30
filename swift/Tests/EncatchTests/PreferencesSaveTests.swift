@@ -58,6 +58,7 @@ final class PreferencesSaveTests: XCTestCase {
 
     func testSetLocaleAndCountryBeforeInitializeDoNotCrash() {
         let sdk = Encatch()
+        sdk.startSessionAtInit = false
         sdk.setLocale("fr")
         sdk.setCountry("FR")
         XCTAssertEqual(sdk.locale, "fr")

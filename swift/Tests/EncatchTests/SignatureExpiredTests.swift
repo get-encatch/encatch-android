@@ -41,6 +41,7 @@ final class SignatureExpiredTests: XCTestCase {
         logger = RecordingLogger()
         defaults = makeTestDefaults()
         sdk = Encatch()
+        sdk.startSessionAtInit = false
         sdk.transportForTesting = server.transport
         sdk.storageDefaultsForTesting = defaults
         sdk.loggerForTesting = logger

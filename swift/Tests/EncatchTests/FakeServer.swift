@@ -46,6 +46,13 @@ final class FakeServer: @unchecked Sendable {
 
     func calls(_ endpoint: String) -> [Call] { calls.filter { $0.endpoint == endpoint } }
 
+    /// Forgets the calls recorded so far.
+    func reset() {
+        lock.lock()
+        recorded = []
+        lock.unlock()
+    }
+
     func count(_ endpoint: String) -> Int { calls(endpoint).count }
 
     /// Records the call, then asks the responder (outside the lock: it may read `count`).
@@ -116,14 +123,23 @@ func makeTestSDK(
     logger: RecordingLogger = RecordingLogger(),
     debugMode: Bool = false,
     persistUserAcrossRestarts: Bool = true,
+    autoStartVisitorSession: Bool = true,
+    skippedScreens: [String] = [],
+    isFullScreen: Bool = false,
+    /// Start the session at initialize, as an app launch does (off for tests that don't test it).
+    launchStart: Bool = false,
     configure: (Encatch) -> Void = { _ in }
 ) async throws -> Encatch {
     let sdk = Encatch()
     sdk.transportForTesting = server.transport
     sdk.storageDefaultsForTesting = defaults
     sdk.loggerForTesting = logger
+    sdk.startSessionAtInit = launchStart
     configure(sdk)
-    try await sdk.initialize(apiKey: "test-api-key-12345", config: EncatchConfig(apiBaseUrl: "https://api.test", debugMode: debugMode, persistUserAcrossRestarts: persistUserAcrossRestarts))
+    try await sdk.initialize(apiKey: "test-api-key-12345", config: EncatchConfig(
+        apiBaseUrl: "https://api.test", isFullScreen: isFullScreen, debugMode: debugMode,
+        persistUserAcrossRestarts: persistUserAcrossRestarts,
+        autoStartVisitorSession: autoStartVisitorSession, skippedScreens: skippedScreens))
     return sdk
 }
 

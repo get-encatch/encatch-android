@@ -36,6 +36,24 @@ public struct EncatchConfig: Sendable {
     /// saved is deleted at `init`. The device id, a saved `stopSession()` and the locale and country
     /// preferences are still saved.
     public var persistUserAcrossRestarts: Bool
+    /// Whether the session starts by itself at `initialize` for a visitor (a user who is not
+    /// identified). Defaults to true, as in the React Native and Flutter SDKs.
+    ///
+    /// - true: every launch starts the session (the background ping, and automatic screen tracking
+    ///   where it is turned on), for visitors too, and `resetUser()` keeps it running as a visitor.
+    /// - false: a visitor gets no ping and no automatic screens. The session starts when
+    ///   `identifyUser` succeeds (the current screen is then sent once) or when the app calls
+    ///   `startSession()`, and stops again on `resetUser()`.
+    ///
+    /// Either way a user restored with their id at launch starts as usual, a saved `stopSession()`
+    /// still wins, and after `clearAll()` nothing automatic runs until `startSession()` or a successful
+    /// identify. Calls the app makes itself (trackScreen, trackEvent, showForm, submits) are always
+    /// sent. With false, surveys set to show immediately, after a delay or on a page visit can't reach
+    /// visitors: they arrive in ping and screen replies.
+    public var autoStartVisitorSession: Bool
+    /// Screen names automatic screen tracking never sends (compared ignoring case). Screens the app
+    /// sends with `trackScreen` are always sent.
+    public var skippedScreens: [String]
     public var onBeforeShowForm: BeforeShowFormInterceptor?
     /// Called when the current user's secure-identify signature has expired, so the app can get a
     /// fresh one from its own server and call `identifyUser` again with it. A rejected new signature
@@ -58,6 +76,8 @@ public struct EncatchConfig: Sendable {
         debugMode: Bool = false,
         appVersion: String? = nil,
         persistUserAcrossRestarts: Bool = true,
+        autoStartVisitorSession: Bool = true,
+        skippedScreens: [String] = [],
         onBeforeShowForm: BeforeShowFormInterceptor? = nil
     ) {
         self.apiBaseUrl = apiBaseUrl
@@ -67,6 +87,8 @@ public struct EncatchConfig: Sendable {
         self.debugMode = debugMode
         self.appVersion = appVersion
         self.persistUserAcrossRestarts = persistUserAcrossRestarts
+        self.autoStartVisitorSession = autoStartVisitorSession
+        self.skippedScreens = skippedScreens
         self.onBeforeShowForm = onBeforeShowForm
     }
 
@@ -82,6 +104,8 @@ public struct EncatchConfig: Sendable {
         debugMode: Bool = false,
         appVersion: String? = nil,
         persistUserAcrossRestarts: Bool = true,
+        autoStartVisitorSession: Bool = true,
+        skippedScreens: [String] = [],
         onBeforeShowForm: BeforeShowFormInterceptor? = nil,
         onSignatureExpired: @escaping SignatureExpiredListener
     ) {
@@ -93,6 +117,8 @@ public struct EncatchConfig: Sendable {
             debugMode: debugMode,
             appVersion: appVersion,
             persistUserAcrossRestarts: persistUserAcrossRestarts,
+            autoStartVisitorSession: autoStartVisitorSession,
+            skippedScreens: skippedScreens,
             onBeforeShowForm: onBeforeShowForm
         )
         self.onSignatureExpired = onSignatureExpired
