@@ -5,10 +5,10 @@ SDK-facing changes to the published packages (`com.encatch:core` / `:android` / 
 Package). Kotlin versions 0.1.0 and 0.1.1 are also on Maven Central. Tester-app and tooling
 changes are not listed.
 
-## Unreleased
+## 0.2.0-beta.8
 
-Kotlin and Swift, as the React Native and Flutter SDKs: the visitor session starts at launch, and
-screens can be tracked automatically.
+Kotlin and Swift (both at 0.2.0-beta.8), as the React Native and Flutter SDKs: the visitor session
+starts at launch, and screens can be tracked automatically.
 
 ### Added
 

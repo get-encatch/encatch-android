@@ -123,6 +123,29 @@ within 5 minutes of real time. The SDK only learns of an expiry when an identify
 `setUserProperties` goes out; it can't warn at launch, so an app that wants to stay ahead can refresh
 the signature at launch.
 
+### The session and automatic screens
+
+The session (the background ping) starts at `init`, for visitors too, and keeps running as a
+visitor after `resetUser()`. To hold it for visitors until they sign in or the app calls
+`startSession()`, pass `EncatchConfig(autoStartVisitorSession = false)`.
+
+Screens can be tracked automatically:
+
+```kotlin
+Encatch.init(
+    "your-api-key",
+    EncatchConfig(
+        autoTrackScreens = true,             // each activity in focus is a screen (CheckoutActivity)
+        skippedScreens = listOf("SplashActivity"),
+    ),
+)
+```
+
+Single-activity apps (most Compose apps) should leave `autoTrackScreens` off and send screens from
+their navigation instead: `Encatch.trackScreenAutomatically(route)`, or `EncatchScreenTracker` from
+the Compose SDK. Automatic screens aren't sent while a visitor's session isn't running or after
+`stopSession()`; the current screen goes out when the session starts. `trackScreen` is always sent.
+
 ### Inline forms
 
 Renders the form inline within your layout instead of as a modal overlay — place it anywhere in
