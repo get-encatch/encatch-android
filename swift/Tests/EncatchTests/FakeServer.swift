@@ -11,6 +11,8 @@ final class FakeServer: @unchecked Sendable {
         let body: [String: JSONValue]
         /// The request body exactly as sent.
         let rawBody: Data?
+        /// When the server received it.
+        let at = Date()
 
         func header(_ name: String) -> String? { headers[name] }
         func string(_ key: String) -> String? {

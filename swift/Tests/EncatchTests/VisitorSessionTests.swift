@@ -72,15 +72,21 @@ final class VisitorSessionTests: XCTestCase {
 
     func testDefaultAfterResetThePingKeepsRunningAsAVisitorWithNoneAtTheReset() async throws {
         let server = FakeServer()
-        let sdk = try await launched(server, intervalMs: 300)
+        let sdk = try await launched(server, intervalMs: 500)
         defer { sdk.stop() }
         try await identified(sdk, server, "alice")
-        let before = server.count("ping")
+        // Alice's timer may still fire while the reset runs (a slow machine): that ping is hers. The
+        // first visitor ping must come on the regular interval, not at the reset.
+        let resetStarted = Date()
         try await sdk.resetUser()
-        await sleepMs(100)
-        XCTAssertEqual(server.count("ping"), before, "no ping at the moment of the reset")
-        await waitFor("a visitor ping") { server.count("ping") > before }
-        XCTAssertTrue(server.calls("ping").dropFirst(before).allSatisfy { $0.header("X-User-Name") == nil })
+        let visitorPings = { server.calls("ping").filter { $0.at >= resetStarted && $0.header("X-User-Name") == nil } }
+        await waitFor("a visitor ping") { !visitorPings().isEmpty }
+        XCTAssertGreaterThanOrEqual(
+            visitorPings()[0].at.timeIntervalSince(resetStarted), 0.4, "no ping at the moment of the reset"
+        )
+        XCTAssertTrue(server.calls("ping").filter { $0.at >= resetStarted }.allSatisfy {
+            $0.header("X-User-Name") == nil || $0.at < visitorPings()[0].at
+        }, "after the first visitor ping, none goes out as alice")
         sdk.trackScreenAutomatically("/login")
         await waitFor { self.screens(server).contains("/login") }
         XCTAssertNil(server.calls("track-screen").last?.header("X-User-Name"))

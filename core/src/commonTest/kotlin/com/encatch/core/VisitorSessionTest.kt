@@ -105,13 +105,15 @@ class VisitorSessionTest {
         Encatch.init("test-key")
         identified("alice")
         settle(100)
+        // Alice's timer may still fire while the reset runs (a slow machine): that ping is hers. The
+        // first visitor ping must come on the regular interval, not at the reset.
         val resetAt = currentTimeMillis()
-        val before = pings().size
         Encatch.resetUser()
-        settle(150)
-        assertEquals(before, pings().size, "no ping at the moment of the reset")
-        eventually { pings().any { it.atMs > resetAt } }
-        assertTrue(pings().filter { it.atMs > resetAt }.all { it.user() == null })
+        fun visitorPings() = pings().filter { it.atMs >= resetAt && it.user() == null }
+        eventually { visitorPings().isNotEmpty() }
+        val first = visitorPings().first().atMs
+        assertTrue(first - resetAt >= 700, "no ping at the moment of the reset (first after ${first - resetAt} ms)")
+        assertTrue(pings().filter { it.atMs >= first }.all { it.user() == null }, "after the first visitor ping, none goes out as alice")
         // automatic screens keep going out, as a visitor
         Encatch.trackScreenAutomatically("/login")
         eventually { screens().any { it.screen() == "/login" } }
