@@ -41,7 +41,7 @@ dependencyResolutionManagement {
 `exclusiveContent` takes `com.encatch` libraries only from that repository and uses it for nothing
 else (`includeGroupAndSubgroups` needs Gradle 8.1 or later; older: `includeGroupByRegex("com\\.encatch(\\..+)?")`).
 Every version is listed, with its setup lines and checksums, at https://packages.encatch.com/.
-Versions 0.1.0 and 0.1.1 are also on Maven Central.
+Versions 0.1.0 and 0.1.1 are also on Maven Central; later versions are only here.
 
 Then add the dependency:
 
@@ -49,7 +49,7 @@ Then add the dependency:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("com.encatch:kmp-sdk:0.1.1")
+            implementation("com.encatch:kmp-sdk:1.0.0")
         }
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 #endif
 
-let SDK_VERSION = "0.2.0-beta.8"
+let SDK_VERSION = "1.0.0"
 let SDK_PLATFORM = "ios"
 
 /// Platform-sourced device facts, assembled into `ApiDeviceInfo` by `Encatch`.

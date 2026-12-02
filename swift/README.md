@@ -15,18 +15,18 @@ protocol. No embedded runtimes, no binary dependencies to link.
 ## Installation
 
 **Xcode:** File → Add Package Dependencies… → enter
-`https://github.com/get-encatch/encatch-swift` → Dependency rule: *Up to Next Minor Version*.
+`https://github.com/get-encatch/encatch-swift` → Dependency rule: *Up to Next Major Version*.
 
 **Package.swift:**
 
 ```swift
-.package(url: "https://github.com/get-encatch/encatch-swift", from: "0.1.1"),
+.package(url: "https://github.com/get-encatch/encatch-swift", from: "1.0.0"),
 ```
 
 then add `"Encatch"` as a dependency of your target.
 
-> Pre-1.0 note: while versions are `0.x`, minor bumps may contain breaking changes; SPM's
-> `from: "0.1.1"` rule will only auto-update patch releases, which is the safe default.
+> Versions follow semantic versioning: `from: "1.0.0"` takes every 1.x release, and a breaking
+> change only comes with 2.0.
 
 ## Setup
 

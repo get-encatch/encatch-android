@@ -11,8 +11,8 @@ plugins {
 
 allprojects {
     group = "com.encatch"
-    // Pre-1.0 like the Swift SDK (encatch-swift): 0.x signals the API can still move.
-    version = "0.2.0-beta.8"
+    // 1.x: the public API is stable; a breaking change needs 2.0. Same number as the Swift SDK.
+    version = "1.0.0"
 }
 
 /**

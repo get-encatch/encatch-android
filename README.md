@@ -26,7 +26,8 @@ thin bridge libraries for customers building with Compose Multiplatform or Kotli
 
 Each package's README has full installation and usage instructions. The Kotlin packages are
 published to Encatch's Maven repository, `https://packages.encatch.com/maven`, which each README's
-installation section adds (versions 0.1.0 and 0.1.1 are also on Maven Central).
+installation section adds (versions 0.1.0 and 0.1.1 are also on Maven Central; later versions are
+only in Encatch's repository).
 
 ## Why two native SDKs instead of one shared core?
 

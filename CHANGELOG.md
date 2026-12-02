@@ -5,6 +5,50 @@ SDK-facing changes to the published packages (`com.encatch:core` / `:android` / 
 Package). Kotlin versions 0.1.0 and 0.1.1 are also on Maven Central. Tester-app and tooling
 changes are not listed.
 
+## 1.0.0
+
+The first stable release, Kotlin and Swift both at 1.0.0. It is 0.2.0-beta.8 unchanged apart from
+the version number: the 0.2.0-beta.1 to beta.8 entries below are its betas and list every change
+since 0.1.1. From 1.0.0 the public API follows semantic versioning (a breaking change needs 2.0);
+the types listed under "Not public API" in 0.2.0-beta.1 are outside that promise.
+
+The Kotlin packages come from Encatch's Maven repository, `https://packages.encatch.com/maven`, only
+(0.1.0 and 0.1.1 stay on Maven Central); the Swift package from
+[get-encatch/encatch-swift](https://github.com/get-encatch/encatch-swift) with `from: "1.0.0"`.
+
+### Since 0.1.1
+
+- **The session starts at launch, for visitors too** (`autoStartVisitorSession`, default true), and
+  keeps running as a visitor after `resetUser()`. Set it to false to hold the session for visitors
+  until an identify or `startSession()`, as before.
+- **Automatic screens:** `autoTrackScreens` and `skippedScreens` in `EncatchConfig`,
+  `Encatch.trackScreenAutomatically(name)`, and `EncatchScreenTracker` in the Compose SDK.
+- **Users:** `isIdentified()`, `persistUserAcrossRestarts`, `setUserProperties(userName, traits)`,
+  and `onSignatureExpired` for secure identify; a repeat `identifyUser()` is no longer sent.
+- **Surveys:** answers go only to the user they were shown to; closing a survey and "Remind me
+  later" now reach the server, and an iOS partial save is no longer sent as the final submit;
+  surveys launched by an event, on identify or in a ping now open.
+- **SwiftUI** support in the Swift package (iOS 15+).
+- **Requests:** secure-identify signature header, the server's ping interval and 429 back-off are
+  honoured, and `$sdkVersion` reports the SDK's version.
+- `Encatch.setFormVisible(visible, formId)`.
+
+### Check when upgrading from 0.1.1
+
+- An app that calls `startSession()` right after init now sends a second launch ping.
+- `stopSession()` holds across a restart, until `startSession()`, an identify, a reset or a
+  re-init, and closes an open survey. After `clearAll()` nothing automatic runs until
+  `startSession()` or an identify; Kotlin's `clearAll()` also empties the request queue.
+- An expired secure-identify signature (the API says so) pauses events, screens and pings, and holds
+  survey submits, until the next identify; `onSignatureExpired` tells the app.
+- The same event, or the same screen, within 1 s is sent once; tracking and show-form calls made
+  during a 429 pause are skipped, not queued (survey submits wait and retry).
+- Android: `kmp-sdk` now brings `com.encatch:android`; `com.encatch:android` adds `androidx.startup`'s
+  `InitializationProvider`, so `EncatchFormHost.install(...)` is no longer needed;
+  `kotlinx-serialization-json` is passed on to apps.
+- The 0.2.0-beta.1 known issue (a partly answered survey closed with its ✕ kept no partial answer)
+  was fixed on the survey page; the SDK needed no change.
+
 ## 0.2.0-beta.8
 
 Kotlin and Swift (both at 0.2.0-beta.8), as the React Native and Flutter SDKs: the visitor session
