@@ -19,6 +19,7 @@ examples/ios-kmp-sample/Sources/Info.plist
 swift/.xcbuild-dev/
 swift/.xcbuild-sim/
 integrations/*/.xcbuild-device/
+integrations/*/.xcbuild-sim-test/
 mock-server/bin/
 integrations/encatch-ios-tester/*.xcodeproj/
 integrations/encatch-mac-tester/*.xcodeproj/
